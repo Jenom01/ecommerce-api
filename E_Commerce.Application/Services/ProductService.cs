@@ -19,7 +19,7 @@ namespace E_Commerce.Application.Services
         public async Task<ProductDto?> GetByIdAsync(int id, CancellationToken ct = default)
         {
             var product = await unitOfWork.GetRepository<Product, int>()
-                .GetAsync(new ProductWithBrandAndTypeSpecification(), ct);
+                .GetAsync(new ProductWithBrandAndTypeSpecification(id), ct);
 
             return product is null ? null : mapper.Map<ProductDto>(product);
         }

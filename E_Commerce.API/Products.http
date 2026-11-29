@@ -1,0 +1,16 @@
+@host = http://localhost:5033
+
+### All products
+GET {{host}}/api/products
+
+### One product
+GET {{host}}/api/products/5
+
+### Missing product, expect 404
+GET {{host}}/api/products/999
+
+### Brands
+GET {{host}}/api/products/brands
+
+### Types
+GET {{host}}/api/products/types

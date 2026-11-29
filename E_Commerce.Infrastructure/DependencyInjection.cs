@@ -1,4 +1,5 @@
-﻿using E_Commerce.Infrastructure.Data;
+﻿using E_Commerce.Domain.Contracts;
+using E_Commerce.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +13,8 @@ namespace E_Commerce.Infrastructure
         {
             services.AddDbContext<StoreDbContext>(options =>
                 options.UseSqlServer(configuration.GetConnectionString("DefaultConnection")));
+
+            services.AddScoped<IDataSeeder, DataSeeder>();
 
             return services;
         }

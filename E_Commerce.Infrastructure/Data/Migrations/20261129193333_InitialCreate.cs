@@ -1,3 +1,4 @@
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -5,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace E_Commerce.Infrastructure.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261129142609_InitialCreate : Migration
+public partial class _20261129193333_InitialCreate : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -14,9 +15,10 @@ public partial class _20261129142609_InitialCreate : Migration
             name: "ProductBrands",
             columns: table => new
             {
-                Id = table.Column<int>(type: "int", nullable: false)
-                    .Annotation("SqlServer:Identity", "1, 1"),
-                Name = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false)
+                Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                Name = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
+                CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
+                UpdatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true)
             },
             constraints: table =>
             {
@@ -27,9 +29,10 @@ public partial class _20261129142609_InitialCreate : Migration
             name: "ProductTypes",
             columns: table => new
             {
-                Id = table.Column<int>(type: "int", nullable: false)
-                    .Annotation("SqlServer:Identity", "1, 1"),
-                Name = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false)
+                Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                Name = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
+                CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
+                UpdatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true)
             },
             constraints: table =>
             {
@@ -40,14 +43,15 @@ public partial class _20261129142609_InitialCreate : Migration
             name: "Products",
             columns: table => new
             {
-                Id = table.Column<int>(type: "int", nullable: false)
-                    .Annotation("SqlServer:Identity", "1, 1"),
+                Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                 Name = table.Column<string>(type: "varchar(100)", nullable: false),
                 Description = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: false),
                 PictureUrl = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
                 Price = table.Column<decimal>(type: "decimal(18,2)", precision: 18, scale: 2, nullable: false),
-                BrandId = table.Column<int>(type: "int", nullable: false),
-                TypeId = table.Column<int>(type: "int", nullable: false)
+                BrandId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                TypeId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
+                UpdatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true)
             },
             constraints: table =>
             {

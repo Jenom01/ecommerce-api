@@ -1,8 +1,8 @@
 ﻿namespace E_Commerce.Application.Common
 {
-    public sealed record class Ok;
+    public sealed record class Success;
 
-    public union Result(Ok, Error);
+    public union Result(Success, Error);
 
     public union Result<T>(T, Error) where T : notnull;
 }

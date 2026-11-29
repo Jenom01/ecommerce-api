@@ -1,4 +1,4 @@
-﻿using E_Commerce.Domain.Entities;
+﻿using E_Commerce.Domain.Common;
 using System.Linq.Expressions;
 
 namespace E_Commerce.Domain.Contracts

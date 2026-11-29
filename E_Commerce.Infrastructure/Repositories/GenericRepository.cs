@@ -1,5 +1,5 @@
-﻿using E_Commerce.Domain.Contracts;
-using E_Commerce.Domain.Entities;
+﻿using E_Commerce.Domain.Common;
+using E_Commerce.Domain.Contracts;
 using E_Commerce.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,13 +14,13 @@ namespace E_Commerce.Infrastructure.Repositories
             => await _dbSet.FindAsync([id!], ct);
 
         public async Task<IEnumerable<TEntity>> GetAllAsync(CancellationToken ct = default)
-            => await _dbSet.ToListAsync(ct);
+            => await _dbSet.AsNoTracking().ToListAsync(ct);
 
         public Task<TEntity?> GetAsync(ISpecification<TEntity, TKey> spec, CancellationToken ct = default)
-            => SpecificationEvaluator.Apply(_dbSet, spec).FirstOrDefaultAsync(ct);
+            => SpecificationEvaluator.Apply(_dbSet.AsNoTracking(), spec).FirstOrDefaultAsync(ct);
 
         public async Task<IEnumerable<TEntity>> GetAllAsync(ISpecification<TEntity, TKey> spec, CancellationToken ct = default)
-            => await SpecificationEvaluator.Apply(_dbSet, spec).ToListAsync(ct);
+            => await SpecificationEvaluator.Apply(_dbSet.AsNoTracking(), spec).ToListAsync(ct);
 
         public void Add(TEntity entity)
             => _dbSet.Add(entity);

@@ -1,8 +1,8 @@
-﻿namespace E_Commerce.Application.DTOs
+﻿namespace E_Commerce.Application.Products
 {
     public class ProductDto
     {
-        public int Id { get; set; }
+        public Guid Id { get; set; }
         public string Name { get; set; } = default!;
         public string Description { get; set; } = default!;
         public string PictureUrl { get; set; } = default!;
@@ -11,6 +11,6 @@
         public string ProductType { get; set; } = default!;
     }
 
-    public record BrandDto(int Id, string Name);
-    public record TypeDto(int Id, string Name);
+    public record BrandDto(Guid Id, string Name);
+    public record TypeDto(Guid Id, string Name);
 }

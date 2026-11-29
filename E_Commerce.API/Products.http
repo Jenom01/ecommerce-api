@@ -1,13 +1,14 @@
-@host = http://localhost:5033
+@host = https://localhost:7180
+@productId = 17574982-5b12-4d94-b239-08df4e59a91b
 
 ### All products
 GET {{host}}/api/products
 
 ### One product
-GET {{host}}/api/products/5
+GET {{host}}/api/products/{{productId}}
 
 ### Missing product, expect 404
-GET {{host}}/api/products/999
+GET {{host}}/api/products/00000000-0000-0000-0000-000000000000
 
 ### Brands
 GET {{host}}/api/products/brands

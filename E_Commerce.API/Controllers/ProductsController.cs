@@ -1,19 +1,18 @@
-﻿using E_Commerce.Application.DTOs;
-using E_Commerce.Application.Services;
+﻿using E_Commerce.Application.Products;
 using Microsoft.AspNetCore.Mvc;
 
 namespace E_Commerce.API.Controllers
 {
     [ApiController]
     [Route("api/products")]
-    public class ProductsController(IProductService productService) : ApiController
+    public class ProductsController(IProductService productService) : ApiControllerBase
     {
         [HttpGet]
         public async Task<ActionResult<IEnumerable<ProductDto>>> GetAllProducts(CancellationToken ct)
         => ToActionResult(await productService.GetAllAsync(ct));
 
-        [HttpGet("{id:int}")]
-        public async Task<ActionResult<ProductDto>> GetProduct(int id, CancellationToken ct)
+        [HttpGet("{id:guid}")]
+        public async Task<ActionResult<ProductDto>> GetProduct(Guid id, CancellationToken ct)
             => ToActionResult(await productService.GetByIdAsync(id, ct));
 
         [HttpGet("brands")]

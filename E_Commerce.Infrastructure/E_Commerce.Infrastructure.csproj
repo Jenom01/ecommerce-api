@@ -16,7 +16,7 @@
   </ItemGroup>
 	
   <ItemGroup>
-    <None Update="Data\DataSeed\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Data\Seed\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

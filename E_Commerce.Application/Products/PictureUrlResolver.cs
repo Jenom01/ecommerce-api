@@ -1,9 +1,8 @@
 ﻿using AutoMapper;
-using E_Commerce.Application.DTOs;
 using E_Commerce.Domain.Entities;
 using Microsoft.Extensions.Configuration;
 
-namespace E_Commerce.Application.Mapping
+namespace E_Commerce.Application.Products
 {
     internal class PictureUrlResolver(IConfiguration configuration)
         : IValueResolver<Product, ProductDto, string>

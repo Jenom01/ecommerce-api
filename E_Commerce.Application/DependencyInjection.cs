@@ -1,5 +1,4 @@
-﻿using E_Commerce.Application.Mapping;
-using E_Commerce.Application.Services;
+﻿using E_Commerce.Application.Products;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 

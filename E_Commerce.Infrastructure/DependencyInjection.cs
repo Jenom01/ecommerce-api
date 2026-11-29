@@ -1,5 +1,7 @@
 ﻿using E_Commerce.Domain.Contracts;
 using E_Commerce.Infrastructure.Data;
+using E_Commerce.Infrastructure.Data.Interceptors;
+using E_Commerce.Infrastructure.Data.Seed;
 using E_Commerce.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -12,12 +14,15 @@ namespace E_Commerce.Infrastructure
         public static IServiceCollection AddInfrastructure(this IServiceCollection services,
             IConfiguration configuration)
         {
-            services.AddDbContext<StoreDbContext>(options =>
-                options.UseSqlServer(configuration.GetConnectionString("DefaultConnection")));
+            services.AddSingleton(TimeProvider.System);
+            services.AddScoped<AuditableEntityInterceptor>();
 
-            services.AddScoped<IDataSeeder, DataSeeder>();
+            services.AddDbContext<StoreDbContext>((serviceProvider, options) =>
+                options.UseSqlServer(configuration.GetConnectionString("DefaultConnection"))
+                       .AddInterceptors(serviceProvider.GetRequiredService<AuditableEntityInterceptor>()));
+
             services.AddScoped<IUnitOfWork, UnitOfWork>();
-
+            services.AddScoped<IDataSeeder, DataSeeder>();
             return services;
         }
     }

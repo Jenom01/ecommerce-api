@@ -1,8 +1,7 @@
 ﻿using AutoMapper;
-using E_Commerce.Application.DTOs;
 using E_Commerce.Domain.Entities;
 
-namespace E_Commerce.Application.Mapping
+namespace E_Commerce.Application.Products
 {
     internal class MappingProfile : Profile
     {

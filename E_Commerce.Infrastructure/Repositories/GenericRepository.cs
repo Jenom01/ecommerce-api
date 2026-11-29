@@ -1,0 +1,34 @@
+﻿using E_Commerce.Domain.Contracts;
+using E_Commerce.Domain.Entities;
+using E_Commerce.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace E_Commerce.Infrastructure.Repositories
+{
+    internal class GenericRepository<TEntity, TKey>(StoreDbContext dbContext)
+        : IGenericRepository<TEntity, TKey> where TEntity : BaseEntity<TKey>
+    {
+        protected readonly DbSet<TEntity> _dbSet = dbContext.Set<TEntity>();
+
+        public async Task<TEntity?> GetByIdAsync(TKey id, CancellationToken ct = default)
+            => await _dbSet.FindAsync([id!], ct);
+
+        public async Task<IEnumerable<TEntity>> GetAllAsync(CancellationToken ct = default)
+            => await _dbSet.ToListAsync(ct);
+
+        public Task<TEntity?> GetAsync(ISpecification<TEntity, TKey> spec, CancellationToken ct = default)
+            => SpecificationEvaluator.Apply(_dbSet, spec).FirstOrDefaultAsync(ct);
+
+        public async Task<IEnumerable<TEntity>> GetAllAsync(ISpecification<TEntity, TKey> spec, CancellationToken ct = default)
+            => await SpecificationEvaluator.Apply(_dbSet, spec).ToListAsync(ct);
+
+        public void Add(TEntity entity)
+            => _dbSet.Add(entity);
+
+        public void Update(TEntity entity)
+            => _dbSet.Update(entity);
+
+        public void Delete(TEntity entity)
+            => _dbSet.Remove(entity);
+    }
+}

@@ -16,7 +16,7 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261129200038_RestrictLookupDeletes";
+    public override string LastMigrationId => "20261130151744_AddSoftDelete";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -41,8 +41,11 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Description")
                     .IsRequired()
-                    .HasMaxLength(500)
-                    .HasColumnType("nvarchar(500)");
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.Property<bool>("IsDeleted")
+                    .HasColumnType("bit");
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -50,8 +53,8 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("PictureUrl")
                     .IsRequired()
-                    .HasMaxLength(200)
-                    .HasColumnType("nvarchar(200)");
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
 
                 b.Property<decimal>("Price")
                     .HasPrecision(18, 2)
@@ -81,6 +84,9 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("datetimeoffset");
 
+                b.Property<bool>("IsDeleted")
+                    .HasColumnType("bit");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(100)
@@ -103,6 +109,9 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("datetimeoffset");
 
+                b.Property<bool>("IsDeleted")
+                    .HasColumnType("bit");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(100)
@@ -119,13 +128,13 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("E_Commerce.Domain.Entities.Product", b =>
             {
                 b.HasOne("E_Commerce.Domain.Entities.ProductBrand", "Brand")
-                    .WithMany()
+                    .WithMany("Products")
                     .HasForeignKey("BrandId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
                 b.HasOne("E_Commerce.Domain.Entities.ProductType", "Type")
-                    .WithMany()
+                    .WithMany("Products")
                     .HasForeignKey("TypeId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
@@ -133,6 +142,16 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Brand");
 
                 b.Navigation("Type");
+            });
+
+        modelBuilder.Entity("E_Commerce.Domain.Entities.ProductBrand", b =>
+            {
+                b.Navigation("Products");
+            });
+
+        modelBuilder.Entity("E_Commerce.Domain.Entities.ProductType", b =>
+            {
+                b.Navigation("Products");
             });
 #pragma warning restore 612, 618
     }

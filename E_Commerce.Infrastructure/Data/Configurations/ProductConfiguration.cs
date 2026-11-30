@@ -9,17 +9,17 @@ namespace E_Commerce.Infrastructure.Data.Configurations
         public void Configure(EntityTypeBuilder<Product> builder)
         {
             builder.Property(p => p.Name).HasColumnType("varchar(100)");
-            builder.Property(p => p.Description).HasMaxLength(500);
-            builder.Property(p => p.PictureUrl).HasMaxLength(200);
+            builder.Property(p => p.Description).HasMaxLength(1000);
+            builder.Property(p => p.PictureUrl).HasMaxLength(500);
             builder.Property(p => p.Price).HasPrecision(18, 2);
 
             builder.HasOne(p => p.Brand)
-                   .WithMany()
+                   .WithMany(pb => pb.Products)
                    .HasForeignKey(p => p.BrandId)
                    .OnDelete(DeleteBehavior.Restrict);
 
             builder.HasOne(p => p.Type)
-                   .WithMany()
+                   .WithMany(pt => pt.Products)
                    .HasForeignKey(p => p.TypeId)
                    .OnDelete(DeleteBehavior.Restrict);
         }

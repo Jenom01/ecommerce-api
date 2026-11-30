@@ -18,16 +18,42 @@ namespace E_Commerce.Infrastructure.Data.Seed
         {
             await dbContext.Database.MigrateAsync(ct);
 
-            if (await dbContext.Products.AnyAsync(ct)
-            || await dbContext.ProductBrands.AnyAsync(ct)
-            || await dbContext.ProductTypes.AnyAsync(ct))
-                return;
+            await SeedBrandsAsync(ct);
+            await SeedTypesAsync(ct);
+            await SeedProductsAsync(ct);
+        }
+
+        private async Task SeedBrandsAsync(CancellationToken ct)
+        {
+            if (await dbContext.ProductBrands.AnyAsync(ct)) return;
 
             var brands = (await ReadAsync<LookupSeed>("brands.json", ct))
-                .Select(b => new ProductBrand { Name = b.Name }).ToList();
+                .Select(b => new ProductBrand { Name = b.Name });
+
+            dbContext.ProductBrands.AddRange(brands);
+            await dbContext.SaveChangesAsync(ct);
+        }
+
+        private async Task SeedTypesAsync(CancellationToken ct)
+        {
+            if (await dbContext.ProductTypes.AnyAsync(ct)) return;
 
             var types = (await ReadAsync<LookupSeed>("types.json", ct))
-                .Select(t => new ProductType { Name = t.Name }).ToList();
+                .Select(t => new ProductType { Name = t.Name });
+
+            dbContext.ProductTypes.AddRange(types);
+            await dbContext.SaveChangesAsync(ct);
+        }
+
+        private async Task SeedProductsAsync(CancellationToken ct)
+        {
+            if (await dbContext.Products.AnyAsync(ct)) return;
+
+            var brandSeeds = await ReadAsync<LookupSeed>("brands.json", ct);
+            var typeSeeds = await ReadAsync<LookupSeed>("types.json", ct);
+
+            var brandsByName = await dbContext.ProductBrands.ToDictionaryAsync(b => b.Name, ct);
+            var typesByName = await dbContext.ProductTypes.ToDictionaryAsync(t => t.Name, ct);
 
             var products = (await ReadAsync<ProductSeed>("products.json", ct))
                 .Select(p => new Product
@@ -36,14 +62,11 @@ namespace E_Commerce.Infrastructure.Data.Seed
                     Description = p.Description,
                     PictureUrl = p.PictureUrl,
                     Price = p.Price,
-                    Brand = brands[p.BrandId - 1],
-                    Type = types[p.TypeId - 1]
-                }).ToList();
+                    Brand = brandsByName[brandSeeds[p.BrandId - 1].Name],
+                    Type = typesByName[typeSeeds[p.TypeId - 1].Name]
+                });
 
-            dbContext.ProductBrands.AddRange(brands);
-            dbContext.ProductTypes.AddRange(types);
             dbContext.Products.AddRange(products);
-
             await dbContext.SaveChangesAsync(ct);
         }
 

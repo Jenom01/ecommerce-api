@@ -4,5 +4,8 @@
     {
         public DateTimeOffset CreatedAt { get; }
         public DateTimeOffset? UpdatedAt { get; }
+        bool IsDeleted { get; }
+
+        void MarkAsDeleted();
     }
 }

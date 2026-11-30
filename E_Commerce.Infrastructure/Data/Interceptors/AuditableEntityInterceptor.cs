@@ -29,6 +29,12 @@ namespace E_Commerce.Infrastructure.Data.Interceptors
 
             foreach (var entry in context.ChangeTracker.Entries<IAuditableEntity>())
             {
+                if (entry.State == EntityState.Deleted)
+                {
+                    entry.State = EntityState.Modified;
+                    entry.Entity.MarkAsDeleted();
+                }
+
                 if (entry.State == EntityState.Added)
                 {
                     entry.Property(e => e.CreatedAt).CurrentValue = now;

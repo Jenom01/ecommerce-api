@@ -1,3 +1,4 @@
+using E_Commerce.API.Middlewares;
 using E_Commerce.Application;
 using E_Commerce.Domain.Contracts;
 using E_Commerce.Infrastructure;
@@ -12,6 +13,7 @@ builder.Services.AddApplication(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
 
 builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<GlobalExceptionMiddleware>();
 
 var app = builder.Build();
 

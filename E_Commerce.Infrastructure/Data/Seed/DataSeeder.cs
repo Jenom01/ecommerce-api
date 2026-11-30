@@ -18,72 +18,66 @@ namespace E_Commerce.Infrastructure.Data.Seed
         {
             await dbContext.Database.MigrateAsync(ct);
 
-            await SeedBrandsAsync(ct);
-            await SeedTypesAsync(ct);
-            await SeedProductsAsync(ct);
-        }
-
-        private async Task SeedBrandsAsync(CancellationToken ct)
-        {
-            if (await dbContext.ProductBrands.AnyAsync(ct)) return;
-
-            var brands = (await ReadAsync<LookupSeed>("brands.json", ct))
-                .Select(b => ProductBrand.Create(b.Name));
-
-            dbContext.ProductBrands.AddRange(brands);
-            await dbContext.SaveChangesAsync(ct);
-        }
-
-        private async Task SeedTypesAsync(CancellationToken ct)
-        {
-            if (await dbContext.ProductTypes.AnyAsync(ct)) return;
-
-            var types = (await ReadAsync<LookupSeed>("types.json", ct))
-                .Select(t => ProductType.Create(t.Name));
-
-            dbContext.ProductTypes.AddRange(types);
-            await dbContext.SaveChangesAsync(ct);
-        }
-
-        private async Task SeedProductsAsync(CancellationToken ct)
-        {
-            if (await dbContext.Products.AnyAsync(ct)) return;
-
             var brandSeeds = await ReadAsync<LookupSeed>("brands.json", ct);
             var typeSeeds = await ReadAsync<LookupSeed>("types.json", ct);
 
-            var brandsByName = await dbContext.ProductBrands.ToDictionaryAsync(b => b.Name, ct);
-            var typesByName = await dbContext.ProductTypes.ToDictionaryAsync(t => t.Name, ct);
+            await SeedBrandsAsync(brandSeeds, ct);
+            await SeedTypesAsync(typeSeeds, ct);
+            await SeedProductsAsync(brandSeeds, typeSeeds, ct);
+        }
+
+        private async Task SeedBrandsAsync(List<LookupSeed> seeds, CancellationToken ct)
+        {
+            if (await dbContext.ProductBrands.IgnoreQueryFilters().AnyAsync(ct)) return;
+
+            dbContext.ProductBrands.AddRange(seeds.Select(s => ProductBrand.Create(s.Name)));
+            await dbContext.SaveChangesAsync(ct);
+        }
+
+        private async Task SeedTypesAsync(List<LookupSeed> seeds, CancellationToken ct)
+        {
+            if (await dbContext.ProductTypes.IgnoreQueryFilters().AnyAsync(ct)) return;
+
+            dbContext.ProductTypes.AddRange(seeds.Select(s => ProductType.Create(s.Name)));
+            await dbContext.SaveChangesAsync(ct);
+        }
+
+        private async Task SeedProductsAsync(List<LookupSeed> brandSeeds,
+            List<LookupSeed> typeSeeds, CancellationToken ct)
+        {
+            if (await dbContext.Products.IgnoreQueryFilters().AnyAsync(ct)) return;
+
+            var brandIds = await dbContext.ProductBrands
+                .Select(b => new { b.Name, b.Id })
+                .ToDictionaryAsync(b => b.Name, b => b.Id, ct);
+
+            var typeIds = await dbContext.ProductTypes
+                .Select(t => new { t.Name, t.Id })
+                .ToDictionaryAsync(t => t.Name, t => t.Id, ct);
 
             var products = (await ReadAsync<ProductSeed>("products.json", ct))
-                .Select(p =>
-                {
-                    var brand = GetLookupEntity(brandsByName, brandSeeds, p.BrandId, "brand");
-
-                    var type = GetLookupEntity(typesByName, typeSeeds, p.TypeId, "type");
-
-                    return Product.Create(p.Name, p.Description, p.PictureUrl, p.Price,
-                        brand.Id, type.Id);
-                });
+                .Select(p => Product.Create(p.Name, p.Description, p.PictureUrl, p.Price,
+                    GetLookupId(brandIds, brandSeeds, p.BrandId, "brand"),
+                    GetLookupId(typeIds, typeSeeds, p.TypeId, "type")));
 
             dbContext.Products.AddRange(products);
             await dbContext.SaveChangesAsync(ct);
         }
 
-        private static TEntity GetLookupEntity<TEntity>(Dictionary<string, TEntity> entitiesByName,
-        List<LookupSeed> seeds, int id, string entityName)
+        private static Guid GetLookupId(Dictionary<string, Guid> idsByName,
+        List<LookupSeed> seeds, int position, string entityName)
         {
-            if (id < 1 || id > seeds.Count)
+            if (position < 1 || position > seeds.Count)
                 throw new InvalidOperationException(
-                    $"Invalid {entityName} ID '{id}' in seed data.");
+                    $"Invalid {entityName} ID '{position}' in seed data.");
 
-            var name = seeds[id - 1].Name;
+            var name = seeds[position - 1].Name;
 
-            if (!entitiesByName.TryGetValue(name, out var entity))
+            if (!idsByName.TryGetValue(name, out var id))
                 throw new InvalidOperationException(
                     $"{entityName} '{name}' was not found in the database.");
 
-            return entity;
+            return id;
         }
 
         private static async Task<List<T>> ReadAsync<T>(string fileName, CancellationToken ct)

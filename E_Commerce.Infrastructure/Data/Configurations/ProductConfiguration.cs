@@ -8,9 +8,16 @@ namespace E_Commerce.Infrastructure.Data.Configurations
     {
         public void Configure(EntityTypeBuilder<Product> builder)
         {
-            builder.Property(p => p.Name).HasColumnType("varchar(100)");
-            builder.Property(p => p.Description).HasMaxLength(1000);
-            builder.Property(p => p.PictureUrl).HasMaxLength(500);
+            builder.Property(p => p.Name)
+                   .HasMaxLength(Product.MaxNameLength)
+                   .IsUnicode(false);
+
+            builder.Property(p => p.Description)
+                   .HasMaxLength(Product.MaxDescriptionLength);
+
+            builder.Property(p => p.PictureUrl)
+                   .HasMaxLength(Product.MaxPictureUrlLength);
+
             builder.Property(p => p.Price).HasPrecision(18, 2);
 
             builder.HasOne(p => p.Brand)

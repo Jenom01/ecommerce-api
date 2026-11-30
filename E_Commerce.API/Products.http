@@ -1,5 +1,5 @@
 @host = https://localhost:7180
-@productId = b41db810-8e60-4444-836a-7147c12129dd
+@productId = 8c4933f1-caf1-42bc-4687-08df4f0e39fe
 
 ### All products
 GET {{host}}/api/products

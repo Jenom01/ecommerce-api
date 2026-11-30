@@ -4,6 +4,8 @@ namespace E_Commerce.Domain.Entities
 {
     public class ProductBrand : BaseEntity<Guid>
     {
+        public const int MaxNameLength = 100;
+
         public string Name { get; private set; } = default!;
 
         private readonly List<Product> _products = [];
@@ -12,19 +14,19 @@ namespace E_Commerce.Domain.Entities
 
         private ProductBrand() { }
 
-        private ProductBrand(string name)
-        {
-            Id = Guid.NewGuid();
-            Rename(name);
-        }
+        private ProductBrand(string name) => Rename(name);
 
         public static ProductBrand Create(string name) => new(name);
 
         public void Rename(string name)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(name);
+            name = name.Trim();
 
-            Name = name.Trim();
+            if (name.Length > MaxNameLength)
+                throw new ArgumentException($"Name cannot exceed {MaxNameLength} characters.", nameof(name));
+
+            Name = name;
         }
     }
 }

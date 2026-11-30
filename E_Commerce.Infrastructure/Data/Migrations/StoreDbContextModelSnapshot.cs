@@ -16,7 +16,7 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261130151744_AddSoftDelete";
+    public override string LastMigrationId => "20261130181605_UpdateProductModel";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -49,6 +49,8 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Name")
                     .IsRequired()
+                    .HasMaxLength(100)
+                    .IsUnicode(false)
                     .HasColumnType("varchar(100)");
 
                 b.Property<string>("PictureUrl")
@@ -97,6 +99,10 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("Name")
+                    .IsUnique()
+                    .HasFilter("[IsDeleted] = 0");
+
                 b.ToTable("ProductBrands");
             });
 
@@ -121,6 +127,10 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("datetimeoffset");
 
                 b.HasKey("Id");
+
+                b.HasIndex("Name")
+                    .IsUnique()
+                    .HasFilter("[IsDeleted] = 0");
 
                 b.ToTable("ProductTypes");
             });

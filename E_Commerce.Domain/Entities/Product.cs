@@ -24,8 +24,6 @@ namespace E_Commerce.Domain.Entities
         private Product(string name, string description, string pictureUrl,
             decimal price, Guid brandId, Guid typeId)
         {
-            Id = Guid.NewGuid();
-
             SetDetails(name, description, pictureUrl);
             ChangePrice(price);
             ChangeBrand(brandId);

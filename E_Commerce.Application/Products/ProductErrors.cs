@@ -1,4 +1,4 @@
-﻿using E_Commerce.Application.Common;
+﻿using E_Commerce.Application.Common.Results;
 
 namespace E_Commerce.Application.Products
 {

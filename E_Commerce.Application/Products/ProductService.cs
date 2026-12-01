@@ -1,8 +1,9 @@
-﻿using AutoMapper;
-using E_Commerce.Application.Common;
-using E_Commerce.Application.Specifications;
+﻿using E_Commerce.Application.Common.Results;
+using E_Commerce.Application.Products.Dtos;
+using E_Commerce.Application.Products.Specifications;
 using E_Commerce.Domain.Contracts;
 using E_Commerce.Domain.Entities;
+using MapsterMapper;
 
 namespace E_Commerce.Application.Products
 {

@@ -2,7 +2,7 @@
 using E_Commerce.Domain.Contracts;
 using System.Linq.Expressions;
 
-namespace E_Commerce.Application.Specifications
+namespace E_Commerce.Application.Common.Specifications
 {
     public abstract class BaseSpecification<TEntity, TKey> : ISpecification<TEntity, TKey>
         where TEntity : BaseEntity<TKey>

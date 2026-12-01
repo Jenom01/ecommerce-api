@@ -1,4 +1,4 @@
-﻿namespace E_Commerce.Application.Common
+﻿namespace E_Commerce.Application.Common.Results
 {
     public enum ErrorType { Failure, Validation, NotFound, Conflict }
 

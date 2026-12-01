@@ -1,4 +1,4 @@
-﻿namespace E_Commerce.Application.Products
+﻿namespace E_Commerce.Application.Products.Dtos
 {
     public class ProductDto
     {

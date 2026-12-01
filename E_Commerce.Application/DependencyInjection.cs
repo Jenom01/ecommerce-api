@@ -1,4 +1,7 @@
 ﻿using E_Commerce.Application.Products;
+using E_Commerce.Application.Products.Mapping;
+using Mapster;
+using MapsterMapper;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -9,13 +12,14 @@ namespace E_Commerce.Application
         public static IServiceCollection AddApplication(this IServiceCollection services,
             IConfiguration configuration)
         {
-            services.AddAutoMapper(cfg =>
-            {
-                cfg.LicenseKey = configuration["AutoMapper:LicenseKey"];
-                cfg.AddProfile<MappingProfile>();
-            });
+            var baseUrl = configuration["BaseUrl"]
+                ?? throw new InvalidOperationException("BaseUrl is not configured.");
 
-            services.AddTransient<PictureUrlResolver>();
+            var mappingConfig = new TypeAdapterConfig();
+            new ProductMappingConfig(baseUrl).Register(mappingConfig);
+            mappingConfig.Compile();
+
+            services.AddSingleton<IMapper>(new Mapper(mappingConfig));
             services.AddScoped<IProductService, ProductService>();
 
             return services;

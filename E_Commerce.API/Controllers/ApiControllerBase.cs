@@ -1,4 +1,4 @@
-﻿using E_Commerce.Application.Common;
+﻿using E_Commerce.Application.Common.Results;
 using Microsoft.AspNetCore.Mvc;
 
 namespace E_Commerce.API.Controllers

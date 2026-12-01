@@ -1,4 +1,4 @@
-﻿namespace E_Commerce.Application.Common
+﻿namespace E_Commerce.Application.Common.Results
 {
     public sealed record class Success;
 

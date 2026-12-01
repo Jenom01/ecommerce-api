@@ -1,4 +1,5 @@
-﻿using E_Commerce.Application.Common;
+﻿using E_Commerce.Application.Common.Results;
+using E_Commerce.Application.Products.Dtos;
 
 namespace E_Commerce.Application.Products
 {

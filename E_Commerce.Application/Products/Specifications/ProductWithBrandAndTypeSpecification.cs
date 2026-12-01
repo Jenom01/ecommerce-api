@@ -1,7 +1,7 @@
-﻿using E_Commerce.Application.Specifications;
+﻿using E_Commerce.Application.Common.Specifications;
 using E_Commerce.Domain.Entities;
 
-namespace E_Commerce.Application.Products
+namespace E_Commerce.Application.Products.Specifications
 {
     public class ProductWithBrandAndTypeSpecification : BaseSpecification<Product, Guid>
     {

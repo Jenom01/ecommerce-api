@@ -1,4 +1,5 @@
 ﻿using E_Commerce.Application.Products;
+using E_Commerce.Application.Products.Dtos;
 using Microsoft.AspNetCore.Mvc;
 
 namespace E_Commerce.API.Controllers

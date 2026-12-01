@@ -1,4 +1,4 @@
-﻿namespace E_Commerce.Domain.Contracts
+﻿namespace E_Commerce.Infrastructure.Data.Seed
 {
     public interface IDataSeeder
     {

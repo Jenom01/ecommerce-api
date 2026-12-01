@@ -1,15 +1,16 @@
 ﻿using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 
-namespace E_Commerce.API.Middlewares
+namespace E_Commerce.API.ExceptionHandling
 {
-    public class GlobalExceptionMiddleware(IProblemDetailsService problemDetailsService,
-        ILogger<GlobalExceptionMiddleware> logger) : IExceptionHandler
+    public class GlobalExceptionHandler(IProblemDetailsService problemDetailsService,
+        ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
     {
         public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception,
             CancellationToken cancellationToken)
         {
-            logger.LogError(exception, "Unhandled exception");
+            logger.LogError(exception, "Unhandled exception on {Method} {Path}",
+                httpContext.Request.Method, httpContext.Request.Path);
 
             httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
 

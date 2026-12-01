@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace E_Commerce.API.Controllers
 {
     [ApiController]
+    [Route("api/[controller]")]
     public abstract class ApiControllerBase : ControllerBase
     {
         protected ActionResult<T> ToActionResult<T>(Result<T> result) where T : notnull

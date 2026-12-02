@@ -1,24 +1,13 @@
-﻿using E_Commerce.API.Models;
+﻿using E_Commerce.API.Responses;
 using Microsoft.AspNetCore.Diagnostics;
 using System.Diagnostics;
 
 namespace E_Commerce.API.ExceptionHandling
 {
-    /// <summary>
-    /// Handles unhandled exceptions and returns standardized API error responses.
-    /// </summary>
-    public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger)
+    /// <summary>Logs unhandled exceptions and returns a unified 500 response.</summary>
+    internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger)
         : IExceptionHandler
     {
-        /// <summary>
-        /// Handles an unhandled exception, logs it, and writes an HTTP 500 response.
-        /// </summary>
-        /// <param name="httpContext">The current HTTP context.</param>
-        /// <param name="exception">The exception that occurred.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>
-        /// A value indicating whether the exception was handled.
-        /// </returns>
         public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception,
             CancellationToken cancellationToken)
         {
@@ -27,14 +16,12 @@ namespace E_Commerce.API.ExceptionHandling
 
             var traceId = Activity.Current?.TraceId.ToString() ?? httpContext.TraceIdentifier;
 
-            var response = ApiResponse<object>.Fail(
-                code: "Server.InternalError",
-                description: "An unexpected error occurred.",
-                traceId: traceId,
-                message: "An unexpected error occurred. Please try again later.");
+            var response = new ErrorResponse(
+                new ApiError("Server.InternalError", "An unexpected error occurred."),
+                new ApiMeta(traceId),
+                "An unexpected error occurred. Please try again later.");
 
-            httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
-
+            httpContext.Response.StatusCode = response.StatusCode;
             await httpContext.Response.WriteAsJsonAsync(response, cancellationToken);
             return true;
         }

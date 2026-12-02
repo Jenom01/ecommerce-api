@@ -2,16 +2,16 @@
 @productId = 8c4933f1-caf1-42bc-4687-08df4f0e39fe
 
 ### All products
-GET {{host}}/api/products
+GET {{host}}/api/v1/products
 
 ### One product
-GET {{host}}/api/products/{{productId}}
+GET {{host}}/api/v1/products/{{productId}}
 
 ### Missing product, expect 404
-GET {{host}}/api/products/00000000-0000-0000-0000-000000000000
+GET {{host}}/api/v1/products/00000000-0000-0000-0000-000000000000
 
 ### Brands
-GET {{host}}/api/products/brands
+GET {{host}}/api/v1/products/brands
 
 ### Types
-GET {{host}}/api/products/types
+GET {{host}}/api/v1/products/types

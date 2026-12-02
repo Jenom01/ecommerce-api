@@ -12,7 +12,7 @@ namespace E_Commerce.Application
         public static IServiceCollection AddApplication(this IServiceCollection services,
             IConfiguration configuration)
         {
-            var baseUrl = configuration["BaseUrl"]
+            var baseUrl = configuration["Cloudinary:BaseUrl"]
                 ?? throw new InvalidOperationException("BaseUrl is not configured.");
 
             var mappingConfig = new TypeAdapterConfig();

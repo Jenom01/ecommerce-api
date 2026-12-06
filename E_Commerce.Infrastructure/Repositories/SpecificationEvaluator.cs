@@ -10,9 +10,8 @@ namespace E_Commerce.Infrastructure.Repositories
             ISpecification<TEntity, TKey> spec) where TEntity : BaseEntity<TKey>
         {
             query = ApplyCriteria(query, spec);
-
-            return spec.Includes.Aggregate(query, (current, include) =>
-                current.Include(include));
+            query = spec.IncludePaths.Aggregate(query, (current, path) => current.Include(path));
+            return query;
         }
 
         public static IQueryable<TEntity> ApplyCriteria<TEntity, TKey>(IQueryable<TEntity> query,

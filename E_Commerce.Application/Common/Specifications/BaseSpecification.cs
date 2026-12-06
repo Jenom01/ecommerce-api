@@ -8,16 +8,18 @@ namespace E_Commerce.Application.Common.Specifications
         where TEntity : BaseEntity<TKey>
     {
         private readonly List<Expression<Func<TEntity, bool>>> _criteria = [];
-        private readonly List<Expression<Func<TEntity, object>>> _includes = [];
+        private readonly List<string> _includePaths = [];
 
         protected BaseSpecification() { }
         protected BaseSpecification(Expression<Func<TEntity, bool>> criteria) => AddCriteria(criteria);
 
         public IReadOnlyList<Expression<Func<TEntity, bool>>> Criteria => _criteria;
-        public IReadOnlyList<Expression<Func<TEntity, object>>> Includes => _includes;
+        public IReadOnlyList<string> IncludePaths => _includePaths;
 
         protected void AddCriteria(Expression<Func<TEntity, bool>> criteria) => _criteria.Add(criteria);
 
-        protected void AddInclude(Expression<Func<TEntity, object>> include) => _includes.Add(include);
+        protected IIncludeBuilder<TProperty> AddInclude<TProperty>(Expression<Func<TEntity, TProperty>> include)
+            => new IncludeBuilder<TProperty>(
+                new IncludeNode(_includePaths, IncludePathResolver.Resolve(include)));
     }
 }

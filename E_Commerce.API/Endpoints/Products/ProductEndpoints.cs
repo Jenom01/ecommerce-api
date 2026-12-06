@@ -11,8 +11,9 @@ namespace E_Commerce.API.Endpoints.Products
             var group = app.MapGroup("products").WithTags("products");
 
             group.MapGet("", GetProducts)
-            .WithSummary("Retrieves all products.")
-            .Produces<SuccessResponse<IEnumerable<ProductDto>>>()
+            .WithSummary("Retrieves a page of products.")
+            .Produces<SuccessResponse<IReadOnlyList<ProductDto>>>()
+            .Produces<ErrorResponse>(StatusCodes.Status400BadRequest)
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
 
             group.MapGet("{id:guid}", GetProduct)
@@ -23,17 +24,17 @@ namespace E_Commerce.API.Endpoints.Products
 
             group.MapGet("brands", GetBrands)
                 .WithSummary("Retrieves all product brands.")
-                .Produces<SuccessResponse<IEnumerable<BrandDto>>>()
+                .Produces<SuccessResponse<IReadOnlyList<BrandDto>>>()
                 .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
 
             group.MapGet("types", GetTypes)
                 .WithSummary("Retrieves all product types.")
-                .Produces<SuccessResponse<IEnumerable<TypeDto>>>()
+                .Produces<SuccessResponse<IReadOnlyList<TypeDto>>>()
                 .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
         }
 
-        private static async Task<IResult> GetProducts(IProductService service, CancellationToken ct)
-            => (await service.GetAllAsync(ct)).ToApiResult("Products retrieved successfully.");
+        private static async Task<IResult> GetProducts(IProductService service, CancellationToken ct, int pageNumber = 1, int pageSize = 5)
+            => (await service.GetAllAsync(pageNumber, pageSize, ct)).ToApiResult("Products retrieved successfully.");
 
         private static async Task<IResult> GetProduct(Guid id, IProductService service, CancellationToken ct)
             => (await service.GetByIdAsync(id, ct)).ToApiResult("Product retrieved successfully.");

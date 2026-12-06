@@ -1,4 +1,5 @@
 ﻿using E_Commerce.Application.Common.Results;
+using E_Commerce.Domain.Common;
 using System.Diagnostics;
 
 namespace E_Commerce.API.Responses
@@ -12,13 +13,28 @@ namespace E_Commerce.API.Responses
         public static IResult ToApiResult<T>(this Result<T> result, string? message = null)
             where T : notnull
             => new ApiResult<T>(result, message);
+
+        /// <summary>
+        /// Converts a paged result: the items go in <c>data</c> and the paging details in <c>meta.pagination</c>.
+        /// </summary>
+        /// <param name="result">The application result holding a page.</param>
+        /// <param name="message">An optional message for successful replies.</param>
+        public static IResult ToApiResult<T>(this Result<PagedResult<T>> result, string? message = null)
+            => result switch
+            {
+                Error error => new ApiResult<IReadOnlyList<T>>(error, message),
+                PagedResult<T> page => new ApiResult<IReadOnlyList<T>>(page.Items, message,
+                    new PaginationMeta(page.PageNumber, page.PageSize, page.TotalCount, page.Items.Count))
+            };
     }
 
-    internal sealed class ApiResult<T>(Result<T> result, string? message) : IResult where T : notnull
+    internal sealed class ApiResult<T>(Result<T> result, string? message,
+        PaginationMeta? pagination = null) : IResult where T : notnull
     {
         public Task ExecuteAsync(HttpContext httpContext)
         {
-            var meta = new ApiMeta(Activity.Current?.TraceId.ToString() ?? httpContext.TraceIdentifier);
+            var meta = new ApiMeta(Activity.Current?.TraceId.ToString()
+                ?? httpContext.TraceIdentifier, pagination);
 
             var response = result switch
             {

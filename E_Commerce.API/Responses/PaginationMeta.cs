@@ -11,15 +11,18 @@
         /// <param name="pageNumber">The current page number, starting at one.</param>
         /// <param name="pageSize">The number of items per page.</param>
         /// <param name="totalCount">The total number of available items.</param>
-        public PaginationMeta(int pageNumber, int pageSize, int totalCount)
+        /// /// <param name="itemCount">The number of items on this page.</param>
+        public PaginationMeta(int pageNumber, int pageSize, int totalCount, int itemCount)
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(pageNumber, 1);
             ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
             ArgumentOutOfRangeException.ThrowIfNegative(totalCount);
+            ArgumentOutOfRangeException.ThrowIfNegative(itemCount);
 
             PageNumber = pageNumber;
             PageSize = pageSize;
             TotalCount = totalCount;
+            ItemCount = itemCount;
             TotalPages = (int)Math.Ceiling(totalCount / (double)pageSize);
             HasPreviousPage = pageNumber > 1;
             HasNextPage = pageNumber < TotalPages;
@@ -34,6 +37,12 @@
         /// Gets the number of items per page.
         /// </summary>
         public int PageSize { get; }
+
+        /// <summary>
+        /// Gets the number of items on this page. It can be lower than the page size on the last page,
+        /// and is zero when there are no results.
+        /// </summary>
+        public int ItemCount { get; }
 
         /// <summary>
         /// Gets the total number of available items.

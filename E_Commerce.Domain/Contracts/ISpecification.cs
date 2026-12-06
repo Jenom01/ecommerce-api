@@ -8,5 +8,7 @@ namespace E_Commerce.Domain.Contracts
         IReadOnlyList<Expression<Func<TEntity, bool>>> Criteria { get; }
         IReadOnlyList<string> IncludePaths { get; }
         IReadOnlyList<OrderExpression<TEntity>> OrderExpressions { get; }
+        int? Skip { get; }
+        int? Take { get; }
     }
 }

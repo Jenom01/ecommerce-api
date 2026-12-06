@@ -17,6 +17,8 @@ namespace E_Commerce.Application.Common.Specifications
         public IReadOnlyList<Expression<Func<TEntity, bool>>> Criteria => _criteria;
         public IReadOnlyList<string> IncludePaths => _includePaths;
         public IReadOnlyList<OrderExpression<TEntity>> OrderExpressions => _orderExpressions;
+        public int? Skip { get; private set; }
+        public int? Take { get; private set; }
 
         protected void AddCriteria(Expression<Func<TEntity, bool>> criteria) => _criteria.Add(criteria);
 
@@ -25,14 +27,23 @@ namespace E_Commerce.Application.Common.Specifications
                 new IncludeNode(_includePaths, IncludePathResolver.Resolve(include)));
 
         // Like LINQ, calling OrderBy again replaces the primary sort and drops earlier tie-breakers.
-        protected void AddOrderBy(Expression<Func<TEntity, object>> key)
+        protected void AddOrderBy<TOrderKey>(Expression<Func<TEntity, TOrderKey>> key)
             => ReplaceOrdering(OrderExpression<TEntity>.Create(key, descending: false));
-        protected void AddOrderByDescending(Expression<Func<TEntity, object>> key)
+        protected void AddOrderByDescending<TOrderKey>(Expression<Func<TEntity, TOrderKey>> key)
             => ReplaceOrdering(OrderExpression<TEntity>.Create(key, descending: true));
-        protected void AddThenBy(Expression<Func<TEntity, object>> key)
+        protected void AddThenBy<TOrderKey>(Expression<Func<TEntity, TOrderKey>> key)
             => AddSecondary(OrderExpression<TEntity>.Create(key, descending: false));
-        protected void AddThenByDescending(Expression<Func<TEntity, object>> key)
+        protected void AddThenByDescending<TOrderKey>(Expression<Func<TEntity, TOrderKey>> key)
             => AddSecondary(OrderExpression<TEntity>.Create(key, descending: true));
+
+        protected void ApplyPaging(int pageNumber, int pageSize)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(pageNumber, 1);
+            ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+
+            Skip = checked((pageNumber - 1) * pageSize);
+            Take = pageSize;
+        }
 
         private void ReplaceOrdering(OrderExpression<TEntity> first)
         {

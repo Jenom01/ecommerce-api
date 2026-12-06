@@ -1,6 +1,8 @@
-﻿using E_Commerce.Application.Common.Results;
+﻿using E_Commerce.Application.Common.Pagination;
+using E_Commerce.Application.Common.Results;
 using E_Commerce.Application.Products.Dtos;
 using E_Commerce.Application.Products.Specifications;
+using E_Commerce.Domain.Common;
 using E_Commerce.Domain.Contracts;
 using E_Commerce.Domain.Entities;
 using MapsterMapper;
@@ -9,12 +11,20 @@ namespace E_Commerce.Application.Products
 {
     internal class ProductService(IUnitOfWork unitOfWork, IMapper mapper) : IProductService
     {
-        public async Task<Result<IEnumerable<ProductDto>>> GetAllAsync(CancellationToken ct = default)
-        {
-            var products = await unitOfWork.GetRepository<Product, Guid>()
-                .GetAllAsync(new ProductsSpecification(), ct);
+        private const int MaxPageSize = 10;
 
-            return mapper.Map<IEnumerable<ProductDto>>(products);
+        public async Task<Result<PagedResult<ProductDto>>> GetAllAsync(int pageNumber, int pageSize, CancellationToken ct = default)
+        {
+            if (PagingErrors.Validate(pageNumber, pageSize, MaxPageSize) is { } error)
+                return error;
+
+            var page = await unitOfWork.GetRepository<Product, Guid>()
+                .GetPagedAsync(new ProductsSpecification(pageNumber, pageSize), ct);
+
+            if (page.Items.Count == 0 && pageNumber > 1)
+                return PagingErrors.PageOutOfRange;
+
+            return page.Map(mapper.Map<ProductDto>);
         }
 
         public async Task<Result<ProductDto>> GetByIdAsync(Guid id, CancellationToken ct = default)

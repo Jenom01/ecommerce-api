@@ -12,7 +12,7 @@ namespace E_Commerce.Infrastructure.Repositories
             query = ApplyCriteria(query, spec);
             query = spec.IncludePaths.Aggregate(query, (current, path) => current.Include(path));
             query = ApplyOrdering(query, spec);
-            return query;
+            return ApplyPaging(query, spec);
         }
 
         public static IQueryable<TEntity> ApplyCriteria<TEntity, TKey>(IQueryable<TEntity> query,
@@ -23,7 +23,7 @@ namespace E_Commerce.Infrastructure.Repositories
             ISpecification<TEntity, TKey> spec) where TEntity : BaseEntity<TKey>
         {
             if (spec.OrderExpressions.Count == 0)
-                return query;
+                return IsPaged(spec) ? query.OrderBy(x => x.Id) : query;
 
             var ordered = spec.OrderExpressions[0].ApplyTo(query);
 
@@ -32,5 +32,17 @@ namespace E_Commerce.Infrastructure.Repositories
 
             return ordered.ThenBy(x => x.Id);
         }
+
+        private static IQueryable<TEntity> ApplyPaging<TEntity, TKey>(IQueryable<TEntity> query,
+            ISpecification<TEntity, TKey> spec) where TEntity : BaseEntity<TKey>
+        {
+            if (spec.Skip is { } skip) query = query.Skip(skip);
+            if (spec.Take is { } take) query = query.Take(take);
+            return query;
+        }
+
+        private static bool IsPaged<TEntity, TKey>(ISpecification<TEntity, TKey> spec)
+            where TEntity : BaseEntity<TKey>
+                => spec.Skip.HasValue || spec.Take.HasValue;
     }
 }

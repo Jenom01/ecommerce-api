@@ -25,6 +25,17 @@ namespace E_Commerce.Infrastructure.Repositories
         public Task<int> CountAsync(ISpecification<TEntity, TKey> spec, CancellationToken ct = default)
             => SpecificationEvaluator.ApplyCriteria(_dbSet, spec).CountAsync(ct);
 
+        public async Task<PagedResult<TEntity>> GetPagedAsync(ISpecification<TEntity, TKey> spec, CancellationToken ct = default)
+        {
+            if (spec.Skip is not { } skip || spec.Take is not { } take)
+                throw new InvalidOperationException("GetPagedAsync needs a specification that calls ApplyPaging.");
+
+            var totalCount = await CountAsync(spec, ct);
+            var items = await SpecificationEvaluator.Apply(_dbSet.AsNoTracking(), spec).ToListAsync(ct);
+
+            return new PagedResult<TEntity>(items, skip / take + 1, take, totalCount);
+        }
+
         public void Add(TEntity entity)
             => _dbSet.Add(entity);
 

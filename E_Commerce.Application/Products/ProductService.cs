@@ -12,7 +12,7 @@ namespace E_Commerce.Application.Products
         public async Task<Result<IEnumerable<ProductDto>>> GetAllAsync(CancellationToken ct = default)
         {
             var products = await unitOfWork.GetRepository<Product, Guid>()
-                .GetAllAsync(new ProductWithBrandAndTypeSpecification(), ct);
+                .GetAllAsync(new ProductsSpecification(), ct);
 
             return mapper.Map<IEnumerable<ProductDto>>(products);
         }
@@ -20,7 +20,7 @@ namespace E_Commerce.Application.Products
         public async Task<Result<ProductDto>> GetByIdAsync(Guid id, CancellationToken ct = default)
         {
             var product = await unitOfWork.GetRepository<Product, Guid>()
-                .GetAsync(new ProductWithBrandAndTypeSpecification(id), ct);
+                .GetAsync(new ProductsSpecification(id), ct);
 
             if (product is null)
                 return ProductErrors.NotFound;
@@ -28,18 +28,18 @@ namespace E_Commerce.Application.Products
             return mapper.Map<ProductDto>(product);
         }
 
-        public async Task<Result<IEnumerable<BrandDto>>> GetAllBrandsAsync(CancellationToken ct = default)
+        public async Task<Result<IReadOnlyList<BrandDto>>> GetAllBrandsAsync(CancellationToken ct = default)
         {
             var brands = await unitOfWork.GetRepository<ProductBrand, Guid>().GetAllAsync(ct);
 
-            return mapper.Map<IEnumerable<BrandDto>>(brands);
+            return mapper.Map<IReadOnlyList<BrandDto>>(brands);
         }
 
-        public async Task<Result<IEnumerable<TypeDto>>> GetAllTypesAsync(CancellationToken ct = default)
+        public async Task<Result<IReadOnlyList<TypeDto>>> GetAllTypesAsync(CancellationToken ct = default)
         {
             var types = await unitOfWork.GetRepository<ProductType, Guid>().GetAllAsync(ct);
 
-            return mapper.Map<IEnumerable<TypeDto>>(types);
+            return mapper.Map<IReadOnlyList<TypeDto>>(types);
         }
     }
 }

@@ -9,11 +9,14 @@ namespace E_Commerce.Infrastructure.Repositories
         public static IQueryable<TEntity> Apply<TEntity, TKey>(IQueryable<TEntity> query,
             ISpecification<TEntity, TKey> spec) where TEntity : BaseEntity<TKey>
         {
-            if (spec.Criteria is not null)
-                query = query.Where(spec.Criteria);
+            query = ApplyCriteria(query, spec);
 
             return spec.Includes.Aggregate(query, (current, include) =>
                 current.Include(include));
         }
+
+        public static IQueryable<TEntity> ApplyCriteria<TEntity, TKey>(IQueryable<TEntity> query,
+            ISpecification<TEntity, TKey> spec) where TEntity : BaseEntity<TKey>
+                => spec.Criteria.Aggregate(query, (current, criteria) => current.Where(criteria));
     }
 }

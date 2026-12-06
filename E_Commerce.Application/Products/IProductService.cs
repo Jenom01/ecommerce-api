@@ -7,7 +7,7 @@ namespace E_Commerce.Application.Products
     {
         Task<Result<IEnumerable<ProductDto>>> GetAllAsync(CancellationToken ct = default);
         Task<Result<ProductDto>> GetByIdAsync(Guid id, CancellationToken ct = default);
-        Task<Result<IEnumerable<BrandDto>>> GetAllBrandsAsync(CancellationToken ct = default);
-        Task<Result<IEnumerable<TypeDto>>> GetAllTypesAsync(CancellationToken ct = default);
+        Task<Result<IReadOnlyList<BrandDto>>> GetAllBrandsAsync(CancellationToken ct = default);
+        Task<Result<IReadOnlyList<TypeDto>>> GetAllTypesAsync(CancellationToken ct = default);
     }
 }

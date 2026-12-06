@@ -22,6 +22,9 @@ namespace E_Commerce.Infrastructure.Repositories
         public async Task<IEnumerable<TEntity>> GetAllAsync(ISpecification<TEntity, TKey> spec, CancellationToken ct = default)
             => await SpecificationEvaluator.Apply(_dbSet.AsNoTracking(), spec).ToListAsync(ct);
 
+        public Task<int> CountAsync(ISpecification<TEntity, TKey> spec, CancellationToken ct = default)
+            => SpecificationEvaluator.ApplyCriteria(_dbSet, spec).CountAsync(ct);
+
         public void Add(TEntity entity)
             => _dbSet.Add(entity);
 

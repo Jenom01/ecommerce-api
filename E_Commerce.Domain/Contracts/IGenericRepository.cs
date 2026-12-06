@@ -8,6 +8,7 @@ namespace E_Commerce.Domain.Contracts
         Task<IEnumerable<TEntity>> GetAllAsync(CancellationToken ct = default);
         Task<TEntity?> GetAsync(ISpecification<TEntity, TKey> spec, CancellationToken ct = default);
         Task<IEnumerable<TEntity>> GetAllAsync(ISpecification<TEntity, TKey> spec, CancellationToken ct = default);
+        Task<int> CountAsync(ISpecification<TEntity, TKey> spec, CancellationToken ct = default);
         void Add(TEntity entity);
         void Update(TEntity entity);
         void Delete(TEntity entity);

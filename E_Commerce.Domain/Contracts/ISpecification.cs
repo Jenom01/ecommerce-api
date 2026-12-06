@@ -5,7 +5,7 @@ namespace E_Commerce.Domain.Contracts
 {
     public interface ISpecification<TEntity, TKey> where TEntity : BaseEntity<TKey>
     {
-        Expression<Func<TEntity, bool>>? Criteria { get; }
+        IReadOnlyList<Expression<Func<TEntity, bool>>> Criteria { get; }
         IReadOnlyList<Expression<Func<TEntity, object>>> Includes { get; }
     }
 }

@@ -11,4 +11,10 @@ namespace E_Commerce.Domain.Contracts
         int? Skip { get; }
         int? Take { get; }
     }
+
+    public interface ISpecification<TEntity, TKey, TResult> : ISpecification<TEntity, TKey>
+        where TEntity : BaseEntity<TKey>
+    {
+        Expression<Func<TEntity, TResult>> Selector { get; }
+    }
 }

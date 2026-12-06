@@ -59,4 +59,17 @@ namespace E_Commerce.Application.Common.Specifications
             _orderExpressions.Add(next);
         }
     }
+
+    public abstract class BaseSpecification<TEntity, TKey, TResult> : BaseSpecification<TEntity, TKey>,
+        ISpecification<TEntity, TKey, TResult> where TEntity : BaseEntity<TKey>
+    {
+        protected BaseSpecification(Expression<Func<TEntity, TResult>> selector)
+            => Selector = selector;
+
+        protected BaseSpecification(Expression<Func<TEntity, TResult>> selector,
+            Expression<Func<TEntity, bool>> criteria) : base(criteria)
+                => Selector = selector;
+
+        public Expression<Func<TEntity, TResult>> Selector { get; }
+    }
 }

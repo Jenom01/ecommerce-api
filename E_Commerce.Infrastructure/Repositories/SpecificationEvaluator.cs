@@ -15,6 +15,15 @@ namespace E_Commerce.Infrastructure.Repositories
             return ApplyPaging(query, spec);
         }
 
+        public static IQueryable<TResult> ApplyProjected<TEntity, TKey, TResult>(IQueryable<TEntity> query,
+            ISpecification<TEntity, TKey, TResult> spec) where TEntity : BaseEntity<TKey>
+        {
+            query = ApplyCriteria(query, spec);
+            query = ApplyOrdering(query, spec);
+            query = ApplyPaging(query, spec);
+            return query.Select(spec.Selector);
+        }
+
         public static IQueryable<TEntity> ApplyCriteria<TEntity, TKey>(IQueryable<TEntity> query,
             ISpecification<TEntity, TKey> spec) where TEntity : BaseEntity<TKey>
                 => spec.Criteria.Aggregate(query, (current, criteria) => current.Where(criteria));

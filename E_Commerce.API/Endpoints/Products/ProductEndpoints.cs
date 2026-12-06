@@ -11,10 +11,10 @@ namespace E_Commerce.API.Endpoints.Products
             var group = app.MapGroup("products").WithTags("products");
 
             group.MapGet("", GetProducts)
-            .WithSummary("Retrieves a page of products.")
-            .Produces<SuccessResponse<IReadOnlyList<ProductDto>>>()
-            .Produces<ErrorResponse>(StatusCodes.Status400BadRequest)
-            .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
+                .WithSummary("Retrieves a page of products.")
+                .Produces<SuccessResponse<IReadOnlyList<ProductDto>>>()
+                .Produces<ErrorResponse>(StatusCodes.Status400BadRequest)
+                .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
 
             group.MapGet("{id:guid}", GetProduct)
                 .WithSummary("Retrieves a product by its ID.")

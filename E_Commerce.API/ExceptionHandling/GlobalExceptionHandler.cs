@@ -16,12 +16,13 @@ namespace E_Commerce.API.ExceptionHandling
 
             var traceId = Activity.Current?.TraceId.ToString() ?? httpContext.TraceIdentifier;
 
-            var description = environment.IsDevelopment() ? exception.Message : "An unexpected error occurred.";
+            var description = environment.IsDevelopment()
+                ? exception.Message
+                : "An unexpected error occurred.";
 
             var response = new ErrorResponse(
                 new ApiError("Server.InternalError", description),
-                new ApiMeta(traceId),
-                "An unexpected error occurred. Please try again later.");
+                new ApiMeta(traceId), "An unexpected error occurred. Please try again later.");
 
             httpContext.Response.StatusCode = response.StatusCode;
             await httpContext.Response.WriteAsJsonAsync(response, cancellationToken);

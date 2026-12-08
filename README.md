@@ -1,25 +1,24 @@
 # E-Commerce API
-
-Ahmed Mostafa Matar · Dec 6, 2026
-
+ 
+Ahmed Mostafa Matar · Dec 8, 2026
+ 
 A clothing store API built with ASP.NET Core, Entity Framework Core and Clean Architecture. This document explains every pattern and setting in it: what it is, what problem it solves, and where it lives.
-
+ 
 ## 1. The big picture
-
+ 
 My solution is four projects arranged so that code references point inward, toward the business model. Almost every choice below follows from that one rule.
-
+ 
 ```mermaid
 flowchart LR
     API --> Application --> Domain
     API --> Infrastructure
-    Infrastructure --> Application
     Infrastructure --> Domain
 ```
-
-An arrow means "references". Everything points toward `Domain`, which references nothing.
-
+ 
+An arrow means "references". Everything points toward `Domain`, which references nothing. `Application` and `Infrastructure` do not reference each other: both depend only on `Domain`, and `API` wires them together.
+ 
 A request travels like this:
-
+ 
 ```mermaid
 flowchart LR
     C([Client]) -- "GET /api/v1/products" --> E["API<br/>ProductEndpoints"]
@@ -31,59 +30,81 @@ flowchart LR
     S -- "Result" --> E
     E -- "JSON" --> C
 ```
-
+ 
 The service describes what it wants as a specification (filter, order, page, shape). The repository turns that into one SQL query that returns DTOs directly, and the API turns the `Result` into JSON.
-
+ 
 **Why layers at all.** Without them, business rules end up mixed with SQL and HTTP code. Changing the database or web framework then means rewriting logic, and nothing can be tested without a running database. Layers keep the rules in one place that doesn't know how it is stored or delivered.
-
+ 
 **The dependency rule.** Inner projects never reference outer ones. This is Clean Architecture, Onion Architecture and Hexagonal Architecture: three names for the same idea. The compiler enforces it through `ProjectReference` entries, so breaking it fails the build.
-
+ 
 | Project | References | Why |
 | --- | --- | --- |
 | `Domain` | Nothing | The center must compile alone |
 | `Application` | Domain | Use cases use entities and contracts |
-| `Infrastructure` | Domain, Application | It implements their interfaces |
-| `API` | Application, Infrastructure | Infrastructure only so `Program.cs` can register implementations |
-
+| `Infrastructure` | Domain | It implements Domain's contracts, and needs nothing from Application |
+| `API` | Application, Infrastructure | Infrastructure only so `Program.cs` can register implementations and run database initialization |
+ 
 **Dependency inversion.** The inner layer declares an interface (`IUnitOfWork`), and the outer layer implements it (`UnitOfWork`). At runtime the call goes outward, to the database. In source code the reference goes inward. This is the "D" in SOLID, and it is what makes the rule possible.
-
+ 
 **Dependency injection (DI) and the composition root.** A class asks for what it needs in its constructor (for example `ProductService(IUnitOfWork unitOfWork, PictureUrlSettings pictureUrl)`), and the DI container creates and passes those objects. No class calls `new` on its own collaborators. Each layer registers its services in one extension method (`AddApplication`, `AddInfrastructure`), and `Program.cs` is the composition root: the single place that knows every implementation.
-
+ 
 | Lifetime | New instance | Used for |
 | --- | --- | --- |
 | Singleton | Once for the whole app | `TimeProvider`, `PictureUrlSettings` |
 | Scoped | Once per HTTP request | `StoreDbContext`, `UnitOfWork`, `ProductService`, the interceptor |
 | Transient | Every time requested | Endpoint classes, which hold no state |
-
+ 
 A longer-lived service must never depend on a shorter-lived one. A singleton holding a scoped `DbContext` would reuse one context across requests and break.
-
+ 
 **SOLID in this project.**
-
+ 
 - **Single responsibility:** one class per job (a seeder seeds, an interceptor stamps dates, a handler writes errors).
 - **Open/closed:** a new endpoint or entity configuration is a new class, found automatically, with no edits to existing ones.
 - **Liskov and interface segregation:** small interfaces (`IEndpoint` has one method) that any implementation can honor.
 - **Dependency inversion:** described above.
-
-**Project-level settings.** `net11.0` is required for C# 15 union types. `Nullable` enabled makes the compiler track possible nulls, which is why you see `= default!` ("I promise this is set before use", used for properties EF Core fills in). `ImplicitUsings` adds common `using` lines, so we never write `using System;`. The `.slnx` file is the newer, simpler solution format. Most classes are `internal`, so other projects can only reach them through interfaces.
-
+ 
+**Project-level settings.** `net11.0` is required for C# 15 union types. `Nullable` enabled makes the compiler track possible nulls, which is why you see `= default!` ("I promise this is set before use", used for properties EF Core fills in). `ImplicitUsings` adds common `using` lines, so we never write `using System;`. The `.slnx` file is the newer, simpler solution format. Most classes are `internal`, and `sealed` where nothing inherits from them, so other projects can only reach them through interfaces.
+ 
+Settings shared by every project live once at the solution root, and MSBuild finds them by their exact file names: `Directory.Build.props` (target framework, `Nullable`, `ImplicitUsings`), `Directory.Packages.props` (central package versions, so each `.csproj` lists packages without versions) and `.editorconfig` (file-scoped namespaces, `_camelCase` private fields).
+ 
+**Solution layout.** The projects sit in real `src/` folders, with `tests/` beside it. Solution folders in Visual Studio are virtual, so the folders on disk have to match them on purpose.
+ 
+```text
+E_Commerce.slnx
+README.md
+.editorconfig
+.gitattributes
+.gitignore
+Directory.Build.props
+Directory.Packages.props
+src/
+  E_Commerce.Domain/          Common, Contracts, Entities
+  E_Commerce.Application/     Common/Pagination, Results, Specifications,
+                              Products/Dtos, Projections, Specifications
+  E_Commerce.Infrastructure/  Data/Configurations, Interceptors, Migrations,
+                              Seed, Repositories
+  E_Commerce.API/             Endpoints, ExceptionHandling, Responses
+tests/
+```
+ 
 ## 2. Domain layer
-
+ 
 The Domain holds the business model and the contracts the outside world must fulfill. It has no packages and no references, so nothing in it knows about SQL, HTTP or any framework.
-
+ 
 ### Base types
-
+ 
 **`BaseEntity<TKey>`** is the parent of every entity. It gives each one an `Id`, `CreatedAt`, `UpdatedAt` and `IsDeleted`, so code such as the repository and the interceptor can treat all entities alike. The key type is a generic parameter, so a future entity can use `int` or `Guid`. Setters are `protected` or `private`: outside code cannot assign an ID or a date. Only the entity itself and EF Core (which sets values through reflection) can.
-
+ 
 **`IAuditableEntity`** is a small interface with the same audit members. It exists because `BaseEntity<Guid>` and `BaseEntity<int>` are unrelated types to the compiler, so the interceptor could not say "all entities" with the generic class. One non-generic interface solves that, and it also separates two ideas: having an identity versus having changes tracked.
-
+ 
 **`Guid` keys.** A GUID is created without asking the database, cannot be guessed (an integer ID reveals how many rows exist and invites `/products/1`, `/products/2`), and stays unique across systems. The cost is 16 bytes instead of 4. I let EF Core generate them: on SQL Server it produces sequential GUIDs, which keep the index compact, unlike random `Guid.NewGuid()` values.
-
+ 
 **Soft delete.** `IsDeleted` plus `MarkAsDeleted()` mark a row as removed instead of erasing it. It keeps history, keeps foreign keys from dangling, and lets a mistaken delete be undone. `MarkAsDeleted()` returns early when already deleted, so calling it twice is harmless. The query filter (Infrastructure section) hides these rows automatically.
-
+ 
 ### Rich entities: `Product`, `ProductBrand`, `ProductType`
-
+ 
 An **anemic** model is a class with public getters and setters, where any code can put it in an invalid state (negative price, empty name). A **rich** model protects itself:
-
+ 
 - **Private setters:** values change only through methods such as `ChangePrice`, `Rename`, `UpdateDetails`.
 - **Private constructors plus a `Create` factory:** the only way to build an object is through validation, so an invalid `Product` cannot exist. A second private parameterless constructor exists purely so EF Core can materialize rows.
 - **Validation inside the entity:** `ArgumentException.ThrowIfNullOrWhiteSpace`, length checks and `price <= 0` checks throw exceptions. These guard against programming mistakes, since user input is validated before it reaches the entity.
@@ -92,96 +113,100 @@ An **anemic** model is a class with public getters and setters, where any code c
 - **`BrandId` plus `Brand`:** the ID is the foreign key stored in the column, and the navigation property lets code read the related object.
 - **`private readonly List<Product> _products` exposed as `IReadOnlyCollection`:** callers can read a brand's products but cannot add to the list behind the entity's back. EF Core fills the private field by convention.
 - **`decimal` for `Price`:** `double` cannot represent money exactly.
-
+ 
 ### Contracts
-
+ 
 **`IGenericRepository<TEntity, TKey>`** is the **Repository pattern**: an interface that looks like an in-memory collection, so business code never writes queries.
-
+ 
 | Method | Purpose |
 | --- | --- |
 | `GetByIdAsync` | One entity by key |
-| `GetAsync(spec)`, `GetAllAsync(spec)` | One or many, described by a specification |
-| `GetPagedAsync(spec)` | One page plus the total count, as a `PagedResult` |
+| `GetAllAsync()` | Every entity, untracked |
+| `GetAsync(spec)`, `GetAllAsync(spec)` | One or many, described by a projected specification. They return DTOs |
+| `GetPagedAsync(spec)` | One page plus the total count, as a `PagedResult`. Overloads for entities and for projected specifications |
 | `CountAsync(spec)` | The number of rows matching the filter |
 | `Add`, `Update`, `Delete` | Record intent only. Nothing reaches the database until `SaveChangesAsync` |
-
-The specification-based reads have an overload for projected specifications (below) that returns DTOs instead of entities. The interface is generic so the operations are written once for every entity, and the constraint `where TEntity : BaseEntity<TKey>` limits it to real entities. Methods take a `CancellationToken` so the database query stops if the client disconnects, and return `Task<TEntity?>` where `?` means "may be null".
-
+ 
+In practice every endpoint uses the projected forms, which return DTOs. The entity forms are for future write paths. The interface is generic so the operations are written once for every entity, and the constraint `where TEntity : BaseEntity<TKey>` limits it to real entities. Methods take a `CancellationToken` so the database query stops if the client disconnects, and return `Task<TEntity?>` where `?` means "may be null".
+ 
 **`ISpecification<TEntity, TKey>`** is the **Specification pattern**: a query described as an object. It carries:
-
+ 
 - `Criteria`: a list of filters, combined with AND.
 - `IncludePaths`: related data to load (entity reads only).
 - `OrderExpressions`: the sort keys, in order.
 - `Skip` and `Take`: the page window.
-
+ 
 **`ISpecification<TEntity, TKey, TResult>`** adds a `Selector`: the shape of the result, so the query can return DTOs.
-
+ 
 It solves two problems. A generic repository cannot know which filter, related data, order or page each query needs. And exposing EF Core's `Include` or `Where` types would drag EF into the Domain. Filters and selectors are `Expression<Func<...>>`, not `Func<...>`: an expression is data that EF can translate to SQL, while a plain function would force loading every row and filtering in memory.
-
-**`OrderExpression<TEntity>`** is one sort key that knows how to apply itself to a query. Its implementation is generic over the key type, so `p => p.Price` stays a `decimal` key. Storing keys as `Expression<Func<T, object>>` would box value types and rely on EF removing the conversion, which is a provider detail rather than a guarantee. It needs only `System.Linq`, so Domain stays free of EF Core.
-
-**`PagedResult<T>`** holds `Items`, `PageNumber`, `PageSize` and `TotalCount`, plus a `Map` method to convert the items. It lives in Domain because the repository contract returns it.
-
+ 
 **`IUnitOfWork`** is the **Unit of Work pattern**: one object that hands out repositories and commits all their changes together with `SaveChangesAsync`. Changes made through several repositories are saved in a single transaction, so either everything is written or nothing is.
-
+ 
 In this project the contracts live in Domain, as in our course. Many Clean Architecture projects put them in Application instead. Both respect the dependency rule.
-
+ 
+### Shared types
+ 
+Two small types sit in `Domain/Common` because the contracts above use them:
+ 
+- **`OrderExpression<TEntity>`** is one sort key that knows how to apply itself to a query. Its implementation is generic over the key type (`TOrderKey`), so `p => p.Price` stays a `decimal` key. Storing keys as `Expression<Func<T, object>>` would box value types and rely on EF removing the conversion, which is a provider detail rather than a guarantee. It needs only `System.Linq`, so Domain stays free of EF Core.
+- **`PagedResult<T>`** holds `Items`, `PageNumber`, `PageSize` and `TotalCount`, plus a `Map` method to convert the items. The repository contract returns it.
+ 
 ## 3. Infrastructure layer
-
-Infrastructure is where the outside world lives: the database, files, later email and payments. It implements the Domain contracts using EF Core and SQL Server. Most of its classes are `internal`, so the rest of the solution can only reach them through interfaces.
-
+ 
+Infrastructure is where the outside world lives: the database, files, later email and payments. It implements the Domain contracts using EF Core and SQL Server. Its classes are `internal sealed`, so the rest of the solution can only reach them through interfaces. It references only Domain.
+ 
 ### The database model
-
+ 
 **`StoreDbContext`** is EF Core's session with the database. It already behaves like a repository plus a unit of work: each `DbSet<T>` is a table, and `SaveChangesAsync` writes every tracked change in one transaction. The constructor receives `DbContextOptions` (provider and connection string) and passes it to the base class. The `DbSet` properties use `=> Set<T>()` so they are never null. `OnModelCreating` builds the model by calling `ApplyConfigurationsFromAssembly`, which finds every `IEntityTypeConfiguration<T>` class automatically, so a new entity's configuration is picked up without editing the context.
-
+ 
 **Entity configurations (Fluent API).** Mapping rules live here, not as attributes like `[MaxLength]` on entities, which keeps the Domain free of EF Core. What each line does:
-
-- `HasMaxLength(n)`: a bounded `nvarchar(n)` column instead of `nvarchar(max)`. `IsUnicode(false)` makes it `varchar`, which is smaller but cannot store Arabic text.
+ 
+- `HasMaxLength(n)`: a bounded `nvarchar(n)` column instead of `nvarchar(max)`. I do not use `IsUnicode(false)`: it would make the column `varchar`, which is smaller but cannot store Arabic product names.
 - `HasPrecision(18, 2)`: a decimal with 18 digits and 2 after the point, so prices are not rounded or truncated silently.
 - `HasOne(...).WithMany(...).HasForeignKey(...)`: defines the one-to-many relationship and which property holds the key.
 - `OnDelete(DeleteBehavior.Restrict)`: by default, deleting a brand would cascade and delete all its products. Restrict blocks that.
 - `HasIndex(...).IsUnique().HasFilter("[IsDeleted] = 0")`: no two active brands share a name, while soft-deleted rows can repeat names.
-
+ 
 **The soft-delete query filter.** `ApplySoftDeleteFilters` loops over every root entity type that implements `IAuditableEntity` (`BaseType == null` skips derived types, which inherit the filter) and builds `e => !e.IsDeleted` with expression trees. Expression trees are needed because the code runs once for many types, so a normal lambda with a known type cannot be written. Every query, including projected ones, now hides deleted rows automatically. `IgnoreQueryFilters()` opts out, and the seeder uses it.
-
+ 
 **The interceptor.** `AuditableEntityInterceptor` hooks into `SaveChanges` and runs just before EF writes. It solves the "someone forgot to set the date" problem by doing it in one place:
-
+ 
 - **Added:** sets `CreatedAt`.
 - **Modified:** marks `CreatedAt` as not modified (so `Update()` cannot overwrite the original date) and sets `UpdatedAt`.
 - **Deleted:** switches the entry to `Modified` and calls `MarkAsDeleted()`, turning every `Remove` into a soft delete.
-
+ 
 Both `SavingChanges` and `SavingChangesAsync` are overridden so sync and async saves behave the same. It uses `TimeProvider` instead of `DateTime.UtcNow` so tests can supply a fake clock, and `DateTimeOffset` so the stored value carries its offset. Limit: `ExecuteUpdate` and `ExecuteDelete` bypass the change tracker, so the interceptor never sees them.
-
+ 
 **Migrations.** A migration is a C# file describing a schema change (create table, add column). EF compares our model with the last snapshot and generates it. The `Design` package supplies the tooling, and `dotnet ef` (or `Add-Migration` with the `Tools` package) runs it. Migrations beat `EnsureCreated` because they change an existing database without dropping it, and they are versioned in Git. EF records applied ones in the `__EFMigrationsHistory` table, and `MigrateAsync()` applies the missing ones. The migrations live in Infrastructure, where the context is, while the startup project (API) supplies configuration.
-
+ 
 ### Repository, evaluator, unit of work
-
+ 
 **`GenericRepository<TEntity, TKey>`** implements the Domain contract on top of `DbSet`:
-
+ 
 - `FindAsync([id!], ct)` passes the key as an array. Writing `FindAsync(id, ct)` would treat `ct` as a second key value and throw at runtime.
 - Entity reads use `AsNoTracking()`: EF skips change tracking for data that will not be modified, which saves memory and time. Projected reads need no such call because DTOs are never tracked.
 - `ToListAsync` runs the query inside the repository, so no half-built `IQueryable` leaks to other layers.
 - `CountAsync` applies only the filters, with no includes, ordering or paging, so nothing is joined or sorted just to count.
 - `GetPagedAsync` runs the count and then the page, one after the other, because one `DbContext` cannot run two queries at the same time. It derives the page number as `Skip / Take + 1`, which is exact because `Skip = (page - 1) * Take`. The two queries are separate, so a row added in between can leave `TotalCount` off by one for that response, which is normal for offset paging.
-
+ 
 **`SpecificationEvaluator`** turns a specification into a query, in this order:
-
+ 
 1. **Criteria:** each filter with `Where`.
 2. **Includes:** each path with `Include(string)` (entity reads only).
 3. **Ordering:** the first key with `OrderBy`, the rest with `ThenBy`, then `Id` as a final tie-breaker. A paged query with no ordering at all gets `ORDER BY Id`.
 4. **Paging:** `Skip` and `Take`.
 5. **Projection** (projected path only): `Select(spec.Selector)`. It comes last, so sorting and paging work on entity columns, and no includes are needed because EF joins on its own for whatever the selector touches.
-
+ 
 The tie-breaker matters because SQL promises no row order without `ORDER BY`, and rows with equal sort values may come back in a different order on each query. With paging, that makes a row appear on two pages or on none. A unique key as the last sort key removes every tie.
-
+ 
 LINQ queries are **deferred**: building them runs nothing, and SQL is sent only when `ToListAsync`, `FirstOrDefaultAsync` or `CountAsync` is called.
-
+ 
 **`UnitOfWork`** creates repositories on demand and caches them in a `Dictionary<Type, object>` keyed by the entity type, so every call in one request shares the same repository and the same `DbContext`. It is registered as scoped, one instance per request. A plain `Dictionary` is correct here: a scoped object is used by one request at a time, and `DbContext` itself is not thread-safe, so protecting only the dictionary (`ConcurrentDictionary`, or a lock) would add cost without making parallel use safe.
-
+ 
 ### Seeding
-
+ 
 `DataSeeder` loads initial data (6 brands, 4 types, 13 products) so the API has something to return.
-
+ 
 - **JSON files** are copied next to the build output by `<None Update="..." CopyToOutputDirectory="PreserveNewest" />`. They are separate files, not embedded in the DLL, and are read through `AppContext.BaseDirectory`.
 - **Seed records** (`LookupSeed`, `ProductSeed`) exist because the JSON does not match the entities. Entities have private setters and constructors that the deserializer cannot use, and the JSON refers to brands by position (`BrandId: 2`), not by GUID. Reading into plain records, then calling `Create(...)`, keeps the entity validation in force.
 - **Position, then name, then GUID:** position `2` in `brands.json` gives the name `ZARA`, and a dictionary of name to ID from the database gives its real GUID.
@@ -189,139 +214,144 @@ LINQ queries are **deferred**: building them runs nothing, and SQL is sent only 
 - **`AnyAsync` guard per table** (with `IgnoreQueryFilters`) makes seeding idempotent: restarting adds nothing, and soft-deleted rows still count as existing.
 - **`JsonSerializerOptions` is `static readonly`:** creating it is expensive and it caches metadata, so one shared instance is faster. `PropertyNameCaseInsensitive` lets `"Name"` match `Name` and `name`.
 - **Migration runs before seeding, in development only:** changing the schema and adding data are separate jobs, and production databases should be migrated deliberately during deployment.
-
+- **`DatabaseInitializer.InitializeDatabaseAsync`** lives in Infrastructure as an extension on `IServiceProvider`, and `Program.cs` calls `app.Services.InitializeDatabaseAsync()`. So the API never touches EF Core types, and `IDataSeeder` can stay `internal`.
+ 
 ### Registration (`AddInfrastructure`)
-
+ 
 - `AddSingleton(TimeProvider.System)`: the real clock, replaceable in tests.
 - `AddScoped<AuditableEntityInterceptor>()`: scoped so it can later receive the current user.
 - `AddDbContext<StoreDbContext>((serviceProvider, options) => ...)`: the overload with `serviceProvider` lets it resolve the interceptor from the container. `UseSqlServer(...)` picks the provider and reads `ConnectionStrings:DefaultConnection`.
 - `AddScoped<IUnitOfWork, UnitOfWork>()` and the seeder: an interface mapped to its implementation.
-
+ 
 In the connection string, `Server=.\SQLEXPRESS` is the local SQL Express instance, `Trusted_Connection=True` uses my Windows login instead of a password, and `TrustServerCertificate=True` skips certificate validation (acceptable on a development machine only).
-
+ 
 ## 4. Application layer
-
+ 
 Application holds the use cases: what the system does, such as "get a product by ID". It uses Domain entities and contracts, and knows nothing about SQL or HTTP. Files are grouped by feature (`Products/`), with shared pieces in `Common/`, so everything for one feature sits together and a future `Orders/` folder is self-contained.
-
+ 
 ### The Result pattern with a union
-
+ 
 **The problem.** A method such as `GetProductById` can fail in expected ways (product not found). Throwing an exception for that is slow, hides the failure from the method signature, and forces callers to guess what to catch. The Result pattern returns the outcome as a value instead.
-
+ 
 **`Error`** is a record with a `Code` (stable and machine-readable, like `Product.NotFound`), a `Description` (readable) and an `ErrorType` (`Failure`, `Validation`, `NotFound`, `Conflict`). The type says what kind of problem it is, and the API layer decides what that means in HTTP (404, 400, 409), so Application never mentions status codes. A record gives value equality and a short declaration, and `sealed` prevents inheritance.
-
-**`public union Result<T>(T, Error) where T : notnull;`** is a C# 15 union: a value that is exactly one of the listed cases. A method returning `Result<ProductDto>` must give either a `ProductDto` or an `Error`, and the compiler converts either one implicitly, so `return ProductErrors.NotFound;` and `return dto;` both compile. A `switch` over the union is checked for exhaustiveness: forget a case and you get a warning. `where T : notnull` stops `T` from being a nullable type, which would blur "has a value" with "is null". The non-generic `Result(Success, Error)` serves operations with no data to return (a future delete), with `Ok` as an empty marker type.
-
+ 
+**`public union Result<T>(T, Error) where T : notnull;`** is a C# 15 union: a value that is exactly one of the listed cases. A method returning `Result<ProductDto>` must give either a `ProductDto` or an `Error`, and the compiler converts either one implicitly, so `return ProductErrors.NotFound;` and `return dto;` both compile. A `switch` over the union is checked for exhaustiveness: forget a case and you get a warning. `where T : notnull` stops `T` from being a nullable type, which would blur "has a value" with "is null". The non-generic `Result(Success, Error)` serves operations with no data to return (a future delete), with `Success` as an empty marker type.
+ 
 A default-initialized union contains nothing, and a `switch` over it throws. So always return a real value or an `Error`.
-
+ 
 **Exceptions versus Result.** Exceptions remain for programmer mistakes and truly unexpected failures (database down), which the API's global handler catches. Result is for outcomes the business expects, including invalid user input.
-
+ 
 **`ProductErrors`** and **`PagingErrors`** are static classes of pre-built `Error` values, so the same code and message are never retyped in different places.
-
+ 
 ### DTOs and projection
-
-**DTOs** (`ProductDto`, `BrandDto`, `TypeDto`) are the shapes sent to clients. Returning entities directly would expose internal fields (audit columns, `IsDeleted`), tie the public API to the database layout, and risk serialization loops through navigation properties. `ProductDto` flattens brand and type to names, which is what a client displays. The small ones are `record`s, immutable and concise.
-
+ 
+**DTOs** (`ProductDto`, `ProductBrandDto`, `ProductTypeDto`) are the shapes sent to clients. Returning entities directly would expose internal fields (audit columns, `IsDeleted`), tie the public API to the database layout, and risk serialization loops through navigation properties. `ProductDto` flattens brand and type to names, which is what a client displays. All three are immutable `record`s, concise and safe to share.
+ 
 **Projection instead of a mapper.** Loading entities and then copying them into DTOs (which I did first with AutoMapper, then Mapster) reads every column of three tables, including audit fields and whole brand and type rows, only to use two names. Instead, each specification carries a `Selector` expression, and EF Core translates it into a `SELECT` of just the columns the DTO needs, with the joins inferred from `p.Brand.Name`. No entities are created or tracked.
-
+ 
 `ProductProjections.ToDto(baseUrl)` builds the expression for `ProductDto`:
-
+ 
+- The selector calls the record's constructor, so the DTO is built from exactly the columns it needs.
 - Brand and type names come from navigation properties.
 - `PictureUrl` is built inside the query: the base URL plus the stored public ID. The base URL is a captured variable, which EF sends as a SQL parameter.
 - The expression must be translatable to SQL, so it cannot call arbitrary methods. I assume Cloudinary public IDs do not start with `/`, because a slash-trimming helper cannot run in SQL.
+- The entity property is still called `PictureUrl`, but it holds only the public ID. The full URL exists only in the DTO.
 - `PictureUrlSettings` is a singleton record read from `Cloudinary:BaseUrl`. One rule works in every environment: only configuration changes, not the data in the database.
-
+ 
 I moved off AutoMapper because it became commercially licensed, and then dropped the mapper from the read path entirely. Entities are built through `Create` factories, so writes do not need a mapper either. Mapster's `ProjectToType` is a library version of the same idea.
-
+ 
 ### Specifications
-
-**`BaseSpecification<TEntity, TKey>`** is the builder every specification derives from. Its protected methods:
-
+ 
+**`BaseSpecification<TEntity, TKey>`** is the builder every specification derives from. The file holds two classes: this one, and the projected `BaseSpecification<TEntity, TKey, TResult>`. The builder types (`BaseSpecification`, `IIncludeBuilder` and its helpers) are `internal`. Its protected methods:
+ 
 | Need | Method |
 | --- | --- |
 | Filter | `AddCriteria(expr)`. Call it several times, and the filters combine with AND. One filter can also go in the constructor |
 | Related data | `AddInclude(p => p.Brand)`, then `ThenInclude(...)` for deeper levels |
 | Ordering | `AddOrderBy` or `AddOrderByDescending`, then `AddThenBy` or `AddThenByDescending` |
 | Paging | `ApplyPaging(pageNumber, pageSize)` |
-
-**Includes.** `AddInclude` returns an `IIncludeBuilder<TProperty>`, and `ThenInclude` exists only as an extension on that builder. So `ThenInclude` cannot be written without an `Include` before it: the compiler enforces the rule. There are two overloads, as in EF Core, one for reference navigations and one for collections, where the lambda starts from the element type. Under the hood the lambdas become string paths (`o => o.Items` then `i => i.Product` gives `"Items.Product"`) through `IncludePathResolver`, and the evaluator calls `Include(string)`. EF Core's own `ThenInclude` types cannot be used here because Application must not reference EF Core. The one thing the compiler cannot check is whether a property is really a navigation. EF reports that when the query runs. Projected specifications ignore includes, so they matter mainly for entity reads such as future write paths.
-
+ 
+**Includes.** `AddInclude` returns an `IIncludeBuilder<TProperty>`, and `ThenInclude` exists only as an extension on that builder. So `ThenInclude` cannot be written without an `Include` before it: the compiler enforces the rule. There are two overloads, as in EF Core, one for reference navigations and one for collections, where the lambda starts from the element type. Under the hood the lambdas become string paths (`o => o.Items` then `i => i.Product` gives `"Items.Product"`) through `IncludePathResolver`, and the evaluator calls `Include(string)`. EF Core's own `ThenInclude` types cannot be used here because Application must not reference EF Core. The one thing the compiler cannot check is whether a property is really a navigation. EF reports that when the query runs. No current read uses includes, because all of them are projected and EF joins on its own. They are ready for write paths.
+ 
 **Ordering.** Keys are stored as a list. Calling `AddOrderBy` again replaces the primary sort, like LINQ. `AddThenBy` before `AddOrderBy` throws `InvalidOperationException`. The methods are generic over the key type, which avoids boxing.
-
+ 
 **Paging.** Page numbers are 1-based, as they appear in the URL. `ApplyPaging` throws for a page number or size below 1 and uses `checked` arithmetic, because those are programmer mistakes. User input is validated earlier, in the service.
-
+ 
 **Projection.** `BaseSpecification<TEntity, TKey, TResult>` adds the selector through its constructor.
-
+ 
 The product specifications:
-
-- `ProductsSpecification`: filters (brand, type, name search, price range), ordered by name, paged.
+ 
+- `ProductListSpecification`: filters (brand, type, name search, price range), ordered by name, paged.
 - `ProductByIdSpecification`: one product.
 - `BrandsSpecification` and `TypesSpecification`: ordered by name.
-
+ 
 ### Services
-
+ 
 **`ProductService`** is the use case class. It receives `IUnitOfWork` and `PictureUrlSettings`, builds a specification, asks the repository for DTOs and returns a `Result`. It never touches `DbContext`.
-
+ 
 - `GetAllAsync(pageNumber, pageSize)` validates the paging input, calls `GetPagedAsync`, and returns a `PagedResult<ProductDto>`.
 - `GetByIdAsync` returns `ProductErrors.NotFound` when the repository gives `null`.
 - `GetAllBrandsAsync` and `GetAllTypesAsync` return the ordered lists.
-
+ 
 It is `internal` with only the interface public, and scoped because it depends on the scoped unit of work.
-
-**Validating paging input.** `PagingErrors.Validate` returns a validation `Error` (so HTTP 400) when the page number is below 1, when the page size is not between 1 and `MaxPageSize` (10), or when the page number is so large that `(page - 1) * size` would overflow an `int`. A page above 1 that comes back empty is `Paging.PageOutOfRange`. I reject bad input instead of silently clamping it, for three reasons: a clamp hides client bugs (`pageNumber=0` would quietly work), it would be inconsistent with rejecting pages past the end, and the error message tells the client the limit. It returns a `Result` instead of throwing because bad input is expected, and an exception would become a 500.
-
+ 
+**Validating paging input.** `PagingErrors.Validate` returns a validation `Error` (so HTTP 400) when the page number is below 1, when the page size is not between 1 and `MaxPageSize`, or when the page number is so large that `(page - 1) * size` would overflow an `int`. A page above 1 that comes back empty is `Paging.PageOutOfRange`. I reject bad input instead of silently clamping it, for three reasons: a clamp hides client bugs (`pageNumber=0` would quietly work), it would be inconsistent with rejecting pages past the end, and the error message tells the client the limit. `MaxPageSize` is a private constant in `ProductService`, currently 10, while the endpoint's default `pageSize` is 5. It returns a `Result` instead of throwing because bad input is expected, and an exception would become a 500.
+ 
 ### Registration (`AddApplication`)
-
-It reads `Cloudinary:BaseUrl` (and throws at startup if it is missing, so the mistake shows at once instead of on the first request), registers `PictureUrlSettings` as a singleton, and maps `IProductService` to `ProductService` as scoped. The `Microsoft.Extensions.*.Abstractions` packages give Application the interfaces `IServiceCollection` and `IConfiguration` without pulling in the whole web framework.
-
+ 
+It reads `Cloudinary:BaseUrl` (and throws at startup if it is missing, so the mistake shows at once instead of on the first request), registers `PictureUrlSettings` as a singleton, and maps `IProductService` to `ProductService` as scoped. It depends only on the small `IServiceCollection` and `IConfiguration` abstractions, not on the web framework.
+ 
 **Alternative worth knowing.** Projection in specifications already removes the over-fetching that was the main reason for a separate read model. A query service (an interface in Application, queries in Infrastructure) becomes worth it when reads cross several aggregates or need raw SQL, and it is the first step toward CQRS (separate read and write models). It was discussed but not applied.
-
+ 
 ## 5. API layer
-
+ 
 The API is the web edge and the runnable host. It receives HTTP, calls Application services, and turns results into JSON. It also holds the composition root.
-
+ 
 ### Minimal APIs and endpoint classes
-
+ 
 **Minimal APIs versus controllers.** Controllers are classes with attributes and a base class, and MVC machinery (model binding, filters, views support) runs around them. Minimal APIs map a route straight to a function, which is lighter and faster to start, and the code reads like a route table. I kept structure by grouping routes into classes.
-
+ 
 **`IEndpoint`** has one method, `MapEndpoint(IEndpointRouteBuilder app)`. Each feature implements it (`ProductEndpoints`), so adding a feature means adding a class, not editing `Program.cs`.
-
+ 
 **`AddEndpoints`** scans the assembly with reflection for non-abstract classes implementing `IEndpoint` and registers each (`TryAddEnumerable` prevents duplicates). **`MapEndpoints`** resolves them all and calls `MapEndpoint`. Endpoints are transient because they hold no state.
-
+ 
 **`ProductEndpoints`.** `app.MapGroup("products")` gives all routes a shared prefix, and `WithTags` groups them in Swagger. `MapGet("{id:guid}", ...)` maps a route where `:guid` is a route constraint: a value that is not a GUID does not match, so `/products/brands` can never be read as an ID. The handlers are `static` methods that ask for what they need as parameters: the service (from DI), the `Guid id` (from the route), `pageNumber` and `pageSize` (from the query string, with defaults 1 and 5), and a `CancellationToken` (tied to the request, set when the client disconnects). `WithSummary` and `Produces<T>(status)` describe each route for Swagger, including the 400 for bad paging input. They are required because the handlers return `IResult`, which hides the body type.
-
+ 
 | Method | Route | Returns |
 | --- | --- | --- |
 | GET | `/api/v1/products?pageNumber=1&pageSize=5` | A page of products |
 | GET | `/api/v1/products/{id}` | One product, or 404 |
 | GET | `/api/v1/products/brands` | All brands |
 | GET | `/api/v1/products/types` | All types |
-
+ 
+**Testing by hand.** `Products.http` holds one request per route. A request variable captures a product id from the list response and reuses it in the by-id request, and extra requests cover paging and the error cases (page 0, a page size over the maximum, a page past the end).
+ 
 ### Versioning
-
+ 
 A public API is a contract: changing a response shape breaks existing clients. Versioning lets `/api/v1/...` keep working while `/api/v2/...` evolves.
-
+ 
 - **`AddApiVersioning`** with `UrlSegmentApiVersionReader`: the version is read from the path (`v{version:apiVersion}`).
 - **`DefaultApiVersion = 1` and `AssumeDefaultVersionWhenUnspecified`:** a request without a version is treated as v1.
 - **`ReportApiVersions`:** responses carry an `api-supported-versions` header, which you can see in Swagger.
 - **`NewApiVersionSet().HasApiVersion(1)`** declares the supported versions, and `WithApiVersionSet` attaches it to the route group.
 - **`AddApiExplorer` with `GroupNameFormat = "'v'V"` and `SubstituteApiVersionInUrl`:** makes Swagger show `/api/v1/products` instead of a literal `{version}` placeholder.
-
+ 
 ### Unified responses
-
+ 
 Every reply has the same shape, so clients write one parser: `success`, `data` or `error`, an optional `message`, and `meta`.
-
+ 
 **`ApiResponse<T>` is a union of `SuccessResponse<T>` and `ErrorResponse`.** A reply is one or the other, never both, and a `switch` over it is exhaustive. I never serialize the union itself. I unwrap it and write the case record, because JSON union support in .NET is new and cannot tell apart cases that are all objects.
-
+ 
 - **`success`** is a read-only property that is always `true` or `false`. `[JsonPropertyOrder(-1)]` puts it first in the JSON.
 - **`ErrorResponse.StatusCode`** carries the HTTP status to the writer and is marked `[JsonIgnore]` so it is not part of the body.
 - **`ApiError`** holds `Code`, `Description` and optional validation `Details` (one entry per invalid field).
 - **`ApiMeta`** holds the `TraceId`, which ties a client's failed request to our server logs, and optional `PaginationMeta`.
 - **`ConfigureHttpJsonOptions` with `WhenWritingNull`:** omits null fields, so success replies carry no `error`, failures carry no `data`, and non-paged replies carry no `pagination`. Property names are camelCase by default.
-
+ 
 **`ApiResult<T>`** implements `IResult`, ASP.NET's interface for "something that can write itself to the response". Its `ExecuteAsync(HttpContext)` gets the trace ID from `Activity.Current` (falling back to `TraceIdentifier`), converts the application `Result<T>` into an `ApiResponse<T>`, maps `ErrorType` to a status code (`Validation` 400, `NotFound` 404, `Conflict` 409, anything else 500), and writes JSON. The extension `ToApiResult()` makes each endpoint a single line. This is the only place where application errors meet HTTP.
-
+ 
 **Paged replies.** A second `ToApiResult` overload accepts `Result<PagedResult<T>>` (C# picks it because it is the more specific match). It puts the items in `data`, as a plain array like every other list, and the paging details in `meta.pagination`:
-
+ 
 ```json
 {
   "success": true,
@@ -336,36 +366,36 @@ Every reply has the same shape, so clients write one parser: `success`, `data` o
   "message": "Products retrieved successfully."
 }
 ```
-
+ 
 `PaginationMeta` validates its inputs and computes `totalPages`, `hasPreviousPage` and `hasNextPage`, so that math lives in one place. `itemCount` is the number of items on this page. It can be lower than `pageSize` on the last page, and it is zero when there are no results. `pageSize` stays the requested capacity, because clients compute offsets and the page count from it.
-
+ 
 ### Exception handling
-
-**`GlobalExceptionHandler`** implements `IExceptionHandler`. It catches anything unexpected, logs the full exception with the method and path (structured logging: `{Method}` and `{Path}` become searchable fields), and returns a 500 in the same unified shape. In Development the description carries the exception message, which saves digging through the console. In every other environment it is a generic sentence, because messages are written for developers and can leak table names, SQL fragments or data values. The `traceId` in the response is what links a client's report to the log entry. `AddExceptionHandler<T>()` registers it, and `UseExceptionHandler()` must be the first middleware so it wraps everything after it. `AddProblemDetails()` stays registered because `UseExceptionHandler()` requires it as a fallback.
-
+ 
+**`GlobalExceptionHandler`** implements `IExceptionHandler`. It catches anything unexpected, logs the full exception with the method and path (structured logging: `{Method}` and `{Path}` become searchable fields), and returns a 500 in the same unified shape. In Development the description carries the exception message, which saves digging through the console. In every other environment it is a generic sentence, because messages are written for developers and can leak table names, SQL fragments or data values. The `traceId` in the response is what links a client's report to the log entry. `AddExceptionHandler<T>()` registers it, and `UseExceptionHandler()` must be the first middleware so it wraps everything after it. `AddProblemDetails()` stays registered because `UseExceptionHandler()` requires it as a fallback. One rule comes first: if the exception is an `OperationCanceledException` and the request was aborted (`RequestAborted`), the client has gone away, so the handler logs nothing as an error and writes no response.
+ 
 ### `Program.cs` in order
-
+ 
 1. `WebApplication.CreateBuilder(args)` loads configuration (`appsettings.json`, the environment-specific file, user secrets in Development, environment variables) and sets up logging and DI.
 2. Services are registered: JSON options, versioning, endpoints, Swagger, `AddApplication`, `AddInfrastructure`, problem details, the exception handler.
 3. `builder.Build()` freezes the container and creates the app.
 4. The **middleware pipeline** is built, and order matters because each request passes through it top to bottom: exception handler first, then (development only) database migration, seeding and Swagger, then `UseHttpsRedirection`, then `MapEndpoints`.
 5. `app.Run()` starts the server.
-
-Migration and seeding run only in Development, through `InitializeDatabaseAsync`, which creates a scope (because `DbContext` is scoped and no request exists at startup) and disposes it with `await using`.
-
+ 
+Migration and seeding run only in Development, through `app.Services.InitializeDatabaseAsync()`, an extension method in Infrastructure that creates a scope (because `DbContext` is scoped and no request exists at startup) and disposes it with `await using`.
+ 
 ### Configuration and images
-
+ 
 - **`appsettings.json`** holds non-secret settings: logging levels, the connection string, the image base URL, `AllowedHosts`.
 - **User secrets** (`UserSecretsId` in the `.csproj`) store secrets outside the project folder so they are never committed. Production uses environment variables or a secret store.
 - **`launchSettings.json`** defines profiles for local runs: the URLs, whether to open a browser, and `ASPNETCORE_ENVIRONMENT=Development`, which is what switches on seeding and Swagger. Without a profile, the app runs as Production.
 - **Images on Cloudinary.** The database stores only a public ID (such as `SlimFitJeans`), and the query adds the base URL, so images are served by a CDN, resized and converted by URL parameters (`f_auto,q_auto` picks the best format and quality), and survive redeployment, unlike files in `wwwroot`. A wrong public ID gives a Cloudinary 404.
 - **Swagger** (`AddSwaggerGen`, `UseSwagger`, `UseSwaggerUI`) generates an OpenAPI description of the endpoints and a page to try them. It is development-only.
 - **XML documentation and `CS1591`.** `GenerateDocumentationFile` makes the compiler warn about public members without `///` comments. Making API types `internal` removes the warning for them, and the `///` comments document the rest.
-
+ 
 ## 6. Every pattern in one table
-
+ 
 I use this as a revision sheet: for each idea, the problem it removes and where it lives in the code.
-
+ 
 | Pattern or idea | Problem it solves | Where it lives |
 | --- | --- | --- |
 | Clean / Onion architecture | Business rules tangled with database and web code | Four projects and their references |
@@ -386,7 +416,7 @@ I use this as a revision sheet: for each idea, the problem it removes and where 
 | Fluent API configuration | EF Core attributes polluting the Domain | `IEntityTypeConfiguration` classes |
 | Migrations | Schema changes without dropping data | `Data/Migrations` |
 | Data seeding | An empty database in development | `DataSeeder`, JSON files |
-| DTO | Exposing entities and tying clients to the database | `ProductDto`, `BrandDto`, `TypeDto` |
+| DTO | Exposing entities and tying clients to the database | `ProductDto`, `ProductBrandDto`, `ProductTypeDto` |
 | Result pattern (union) | Exceptions for expected failures, hidden in signatures | `Result<T>`, `Error`, `ProductErrors` |
 | Input validation as Result | Bad input turning into a 500 or being silently changed | `PagingErrors` |
 | Service layer (use cases) | Business flow living in controllers | `ProductService` |
@@ -396,6 +426,7 @@ I use this as a revision sheet: for each idea, the problem it removes and where 
 | Global exception handling | Stack traces leaking and inconsistent 500s | `GlobalExceptionHandler` |
 | Secrets and configuration | Passwords and keys committed to Git | User secrets, `appsettings.json` |
 | CDN for images | Images lost on redeploy, no resizing | Cloudinary public IDs and base URL |
+| Central build configuration | Settings and package versions repeated in every project | `Directory.Build.props`, `Directory.Packages.props`, `.editorconfig` |
 | Conventional commits | History nobody can read | `feat:`, `fix:`, `refactor:` messages |
-
-**Considered but not applied:** CQRS and MediatR (separate read and write paths, a dispatcher), a query service for reads that cross several aggregates, write endpoints (create, update, delete), exposing the product filters on the endpoint (the specification already supports them), authentication and authorization, and a validation library for request bodies. They are the natural next topics once this base is clear.
+ 
+**Considered but not applied:** CQRS and MediatR (separate read and write paths, a dispatcher), a query service for reads that cross several aggregates, write endpoints (create, update, delete), exposing the product filters on the endpoint (the specification already supports them), authentication and authorization, and a validation library for request bodies. Automated tests are also next: the `tests/` folder is waiting. They are the natural next topics once this base is clear.

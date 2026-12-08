@@ -209,7 +209,7 @@ Application holds the use cases: what the system does, such as "get a product by
 
 **`Error`** is a record with a `Code` (stable and machine-readable, like `Product.NotFound`), a `Description` (readable) and an `ErrorType` (`Failure`, `Validation`, `NotFound`, `Conflict`). The type says what kind of problem it is, and the API layer decides what that means in HTTP (404, 400, 409), so Application never mentions status codes. A record gives value equality and a short declaration, and `sealed` prevents inheritance.
 
-**`public union Result<T>(T, Error) where T : notnull;`** is a C# 15 union: a value that is exactly one of the listed cases. A method returning `Result<ProductDto>` must give either a `ProductDto` or an `Error`, and the compiler converts either one implicitly, so `return ProductErrors.NotFound;` and `return dto;` both compile. A `switch` over the union is checked for exhaustiveness: forget a case and you get a warning. `where T : notnull` stops `T` from being a nullable type, which would blur "has a value" with "is null". The non-generic `Result(Ok, Error)` serves operations with no data to return (a future delete), with `Ok` as an empty marker type.
+**`public union Result<T>(T, Error) where T : notnull;`** is a C# 15 union: a value that is exactly one of the listed cases. A method returning `Result<ProductDto>` must give either a `ProductDto` or an `Error`, and the compiler converts either one implicitly, so `return ProductErrors.NotFound;` and `return dto;` both compile. A `switch` over the union is checked for exhaustiveness: forget a case and you get a warning. `where T : notnull` stops `T` from being a nullable type, which would blur "has a value" with "is null". The non-generic `Result(Success, Error)` serves operations with no data to return (a future delete), with `Ok` as an empty marker type.
 
 A default-initialized union contains nothing, and a `switch` over it throws. So always return a real value or an `Error`.
 
@@ -267,7 +267,7 @@ The product specifications:
 
 It is `internal` with only the interface public, and scoped because it depends on the scoped unit of work.
 
-**Validating paging input.** `PagingErrors.Validate` returns a validation `Error` (so HTTP 400) when the page number is below 1, when the page size is not between 1 and `MaxPageSize` (5), or when the page number is so large that `(page - 1) * size` would overflow an `int`. A page above 1 that comes back empty is `Paging.PageOutOfRange`. I reject bad input instead of silently clamping it, for three reasons: a clamp hides client bugs (`pageNumber=0` would quietly work), it would be inconsistent with rejecting pages past the end, and the error message tells the client the limit. It returns a `Result` instead of throwing because bad input is expected, and an exception would become a 500.
+**Validating paging input.** `PagingErrors.Validate` returns a validation `Error` (so HTTP 400) when the page number is below 1, when the page size is not between 1 and `MaxPageSize` (10), or when the page number is so large that `(page - 1) * size` would overflow an `int`. A page above 1 that comes back empty is `Paging.PageOutOfRange`. I reject bad input instead of silently clamping it, for three reasons: a clamp hides client bugs (`pageNumber=0` would quietly work), it would be inconsistent with rejecting pages past the end, and the error message tells the client the limit. It returns a `Result` instead of throwing because bad input is expected, and an exception would become a 500.
 
 ### Registration (`AddApplication`)
 

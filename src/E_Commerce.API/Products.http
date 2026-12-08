@@ -1,0 +1,23 @@
+@host = https://localhost:7180
+
+### First page
+# @name firstPage
+GET {{host}}/api/v1/products?pageNumber=1&pageSize=5
+
+### One product (id from the first page)
+GET {{host}}/api/v1/products/{{firstPage.response.body.$.data[0].id}}
+
+### Missing product, expect 404
+GET {{host}}/api/v1/products/00000000-0000-0000-0000-000000000000
+
+### Page past the end, expect 400
+GET {{host}}/api/v1/products?pageNumber=99&pageSize=5
+
+### Invalid page size, expect 400
+GET {{host}}/api/v1/products?pageNumber=1&pageSize=0
+
+### Brands
+GET {{host}}/api/v1/products/brands
+
+### Types
+GET {{host}}/api/v1/products/types

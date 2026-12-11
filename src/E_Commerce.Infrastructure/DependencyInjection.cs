@@ -2,6 +2,7 @@
 using E_Commerce.Infrastructure.Data;
 using E_Commerce.Infrastructure.Data.Interceptors;
 using E_Commerce.Infrastructure.Data.Seed;
+using E_Commerce.Infrastructure.Redis;
 using E_Commerce.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -23,6 +24,9 @@ public static class DependencyInjection
 
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IDataSeeder, DataSeeder>();
+
+        services.AddRedis(configuration);
+
         return services;
     }
 }

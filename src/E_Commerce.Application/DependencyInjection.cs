@@ -1,4 +1,5 @@
-﻿using E_Commerce.Application.Products;
+﻿using E_Commerce.Application.Baskets;
+using E_Commerce.Application.Products;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -14,6 +15,17 @@ public static class DependencyInjection
 
         services.AddSingleton(new PictureUrlSettings(baseUrl));
         services.AddScoped<IProductService, ProductService>();
+
+        var days = int.TryParse(configuration["Basket:TimeToLiveDays"], out var parsed)
+            ? parsed
+            : 7;
+
+        if (days < 1)
+            throw new InvalidOperationException("Basket:TimeToLiveDays must be at least 1.");
+
+        services.AddSingleton(new BasketSettings(TimeSpan.FromDays(days)));
+        services.AddScoped<IProductLookup, ProductLookup>();
+        services.AddScoped<IBasketService, BasketService>();
 
         return services;
     }

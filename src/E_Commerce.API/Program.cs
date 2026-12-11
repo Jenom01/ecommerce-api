@@ -2,6 +2,7 @@ using Asp.Versioning;
 using E_Commerce.API.Endpoints;
 using E_Commerce.API.ExceptionHandling;
 using E_Commerce.Application;
+using E_Commerce.Application.Common.Caching;
 using E_Commerce.Infrastructure;
 using System.Text.Json.Serialization;
 
@@ -31,6 +32,14 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddApplication(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
 
+builder.Services.AddOutputCache(options =>
+{
+    options.AddPolicy("Catalog", policy => policy
+        .Expire(TimeSpan.FromSeconds(60))
+        .SetVaryByQuery("pageNumber", "pageSize")
+        .Tag(CacheTags.Catalog));
+});
+
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
@@ -47,6 +56,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseOutputCache();
 app.MapEndpoints();
 
 app.Run();

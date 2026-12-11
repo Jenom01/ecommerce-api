@@ -1,0 +1,43 @@
+@host = https://localhost:7180
+@basketId = 6f1d7a2e-3b4c-4d5e-8f90-a1b2c3d4e5f6
+@productId = 87a5922f-f115-4834-c0b3-08df50b85260
+@secondProductId = aa04d256-cde5-4036-c0b9-08df50b85260
+
+### New basket is empty
+GET {{host}}/api/v1/baskets/{{basketId}}
+
+### Save a basket
+PUT {{host}}/api/v1/baskets/{{basketId}}
+Content-Type: application/json
+
+{ "items": [
+    { "productId": "{{productId}}", "quantity": 2 },
+    { "productId": "{{secondProductId}}", "quantity": 1 }
+] }
+
+### Read it back
+GET {{host}}/api/v1/baskets/{{basketId}}
+
+### Quantity 0, expect 400 Basket.InvalidQuantity
+PUT {{host}}/api/v1/baskets/{{basketId}}
+Content-Type: application/json
+
+{ "items": [ { "productId": "{{productId}}", "quantity": 0 } ] }
+
+### Same product twice, expect 400 Basket.DuplicateProduct
+PUT {{host}}/api/v1/baskets/{{basketId}}
+Content-Type: application/json
+
+{ "items": [
+    { "productId": "{{productId}}", "quantity": 1 },
+    { "productId": "{{productId}}", "quantity": 2 }
+] }
+
+### Unknown product, expect 400 Basket.ProductNotFound
+PUT {{host}}/api/v1/baskets/{{basketId}}
+Content-Type: application/json
+
+{ "items": [ { "productId": "00000000-0000-0000-0000-000000000000", "quantity": 1 } ] }
+
+### Delete, then delete again (second one is 404)
+DELETE {{host}}/api/v1/baskets/{{basketId}}

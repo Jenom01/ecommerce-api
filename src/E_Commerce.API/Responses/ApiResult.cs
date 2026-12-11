@@ -26,6 +26,18 @@ internal static class ResultExtensions
             PagedResult<T> page => new ApiResult<IReadOnlyList<T>>(page.Items, message,
                 new PaginationMeta(page.PageNumber, page.PageSize, page.TotalCount, page.Items.Count))
         };
+
+    /// <summary>
+    /// Converts a result that carries no data. The reply body has an empty <c>data</c> object.
+    /// </summary>
+    /// <param name="result">The application result.</param>
+    /// <param name="message">An optional message for successful replies.</param>
+    public static IResult ToApiResult(this Result result, string? message = null)
+        => result switch
+        {
+            Error error => new ApiResult<Success>(error, message),
+            Success success => new ApiResult<Success>(success, message)
+        };
 }
 
 internal sealed class ApiResult<T>(Result<T> result, string? message,

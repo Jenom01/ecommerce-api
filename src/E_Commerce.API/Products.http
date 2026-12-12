@@ -1,23 +1,179 @@
 @host = https://localhost:7180
+@base = {{host}}/api/v1/products
 
-### First page
-# @name firstPage
-GET {{host}}/api/v1/products?pageNumber=1&pageSize=5
+### ---------- Reference data (also captures ids for the filters) ----------
 
-### One product (id from the first page)
-GET {{host}}/api/v1/products/{{firstPage.response.body.$.data[0].id}}
+# @name brands
+GET {{base}}/brands
 
-### Missing product, expect 404
-GET {{host}}/api/v1/products/00000000-0000-0000-0000-000000000000
+###
 
-### Page past the end, expect 400
-GET {{host}}/api/v1/products?pageNumber=99&pageSize=5
+# @name types
+GET {{base}}/types
 
-### Invalid page size, expect 400
-GET {{host}}/api/v1/products?pageNumber=1&pageSize=0
+###
 
-### Brands
-GET {{host}}/api/v1/products/brands
+@brandId = {{brands.response.body.$.data[0].id}}
+@typeId = {{types.response.body.$.data[0].id}}
 
-### Types
-GET {{host}}/api/v1/products/types
+### ---------- Paging ----------
+
+# 1. Default page (1, 5), sorted by name
+# @name list
+GET {{base}}
+
+###
+
+GET {{base}}?pageNumber=2&pageSize=3
+
+###
+
+# Product by id, captured from the list above
+@productId = {{list.response.body.$.data[0].id}}
+
+GET {{base}}/{{productId}}
+
+### ---------- Filters ----------
+
+# 2. One brand
+GET {{base}}?brandId={{brandId}}
+
+###
+
+# 3. Brand and type together (AND)
+GET {{base}}?brandId={{brandId}}&typeId={{typeId}}
+
+###
+
+# 4. Unknown brand: 200 with empty data, totalCount 0
+GET {{base}}?brandId=00000000-0000-0000-0000-000000000001
+
+###
+
+# 5. Search (case follows the database collation)
+GET {{base}}?search=shirt
+
+###
+
+GET {{base}}?search=SHIRT
+
+###
+
+# 6. Price range (inclusive)
+GET {{base}}?minPrice=100&maxPrice=500
+
+###
+
+GET {{base}}?minPrice=300
+
+###
+
+GET {{base}}?maxPrice=200
+
+### ---------- Sorting ----------
+
+# 10. The four options
+GET {{base}}?sort=nameAsc
+
+###
+
+GET {{base}}?sort=nameDesc
+
+###
+
+GET {{base}}?sort=priceAsc
+
+###
+
+GET {{base}}?sort=priceDesc
+
+###
+
+# 11. Case-insensitive: same as nameDesc
+GET {{base}}?sort=NAMEDESC
+
+###
+
+# 13. Stable paging with equal prices: no item repeated or skipped across pages
+GET {{base}}?sort=priceDesc&pageNumber=1&pageSize=5
+
+###
+
+GET {{base}}?sort=priceDesc&pageNumber=2&pageSize=5
+
+###
+
+GET {{base}}?sort=priceDesc&pageNumber=3&pageSize=5
+
+### ---------- Everything together ----------
+
+# 16.
+GET {{base}}?brandId={{brandId}}&sort=priceAsc&search=a&minPrice=10&maxPrice=900&pageNumber=1&pageSize=5
+
+### ---------- Error cases (all return the standard error envelope) ----------
+
+# 7. 400 Product.InvalidPriceRange
+GET {{base}}?minPrice=500&maxPrice=100
+
+###
+
+# 8. 400 Product.InvalidPrice
+GET {{base}}?minPrice=-1
+
+###
+
+# 9. 400 Product.SearchTooLong (101 characters)
+GET {{base}}?search=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+###
+
+# 12. 400 Product.InvalidSort
+GET {{base}}?sort=price
+
+###
+
+GET {{base}}?sort=1
+
+###
+
+# 14. 400 Request.Invalid (needs Step 3, otherwise a 500 in Development)
+GET {{base}}?brandId=abc
+
+###
+
+GET {{base}}?minPrice=cheap
+
+###
+
+GET {{base}}?pageNumber=abc
+
+###
+
+# Paging errors
+GET {{base}}?pageNumber=0
+
+###
+
+GET {{base}}?pageSize=11
+
+###
+
+# 15. 400 PageOutOfRange
+GET {{base}}?pageNumber=999
+
+###
+
+# Not a GUID in the route: no route matches. 404 with the Request.NotFound envelope (UseStatusCodePages)
+GET {{base}}/abc
+
+###
+
+# Missing product: 404 Product.NotFound
+GET {{base}}/00000000-0000-0000-0000-000000000000
+
+### ---------- Cache check ----------
+# Send each of these twice within 60 seconds with the SQL log visible.
+# First send: SQL appears. Second send: no SQL. A different query string: SQL again.
+# Requests with search never hit the cache.
+
+GET {{base}}?brandId={{brandId}}&sort=priceAsc

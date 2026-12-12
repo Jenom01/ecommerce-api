@@ -1,9 +1,11 @@
 using Asp.Versioning;
 using E_Commerce.API.Endpoints;
 using E_Commerce.API.ExceptionHandling;
+using E_Commerce.API.Responses;
 using E_Commerce.Application;
 using E_Commerce.Application.Common.Caching;
 using E_Commerce.Infrastructure;
+using System.Diagnostics;
 using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -58,6 +60,26 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 var app = builder.Build();
 
 app.UseExceptionHandler();
+
+app.UseStatusCodePages(async context =>
+{
+    var response = context.HttpContext.Response;
+    var traceId = Activity.Current?.TraceId.ToString() ?? context.HttpContext.TraceIdentifier;
+
+    var (code, text) = response.StatusCode switch
+    {
+        StatusCodes.Status404NotFound => ("Request.NotFound", "The requested resource was not found."),
+        StatusCodes.Status405MethodNotAllowed => ("Request.MethodNotAllowed", "The method is not allowed for this route."),
+        _ => ("Request.Failed", "The request could not be completed.")
+    };
+
+    var error = new ErrorResponse(new ApiError(code, text), new ApiMeta(traceId), text)
+    {
+        StatusCode = response.StatusCode
+    };
+
+    await response.WriteAsJsonAsync(error);
+});
 
 if (app.Environment.IsDevelopment())
 {

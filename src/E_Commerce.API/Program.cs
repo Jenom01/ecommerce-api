@@ -32,6 +32,16 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddApplication(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
 
+if (string.Equals(builder.Configuration["Caching:OutputCacheStore"], "Redis",
+    StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddStackExchangeRedisOutputCache(options =>
+    {
+        options.Configuration = builder.Configuration.GetConnectionString("Redis");
+        options.InstanceName = "ecommerce-output:";
+    });
+}
+
 builder.Services.AddOutputCache(options =>
 {
     options.AddPolicy("Catalog", policy => policy

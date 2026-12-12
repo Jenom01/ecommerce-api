@@ -1,8 +1,8 @@
 # E-Commerce API
  
-Ahmed Mostafa Matar · Dec 8, 2026
+Ahmed Mostafa Matar · Dec 12, 2026
  
-A clothing store API built with ASP.NET Core, Entity Framework Core and Clean Architecture. This document explains every pattern and setting in it: what it is, what problem it solves, and where it lives.
+A clothing store API built with ASP.NET Core, Entity Framework Core, Redis and Clean Architecture. This document explains every pattern and setting in it: what it is, what problem it solves, and where it lives.
  
 ## 1. The big picture
  
@@ -44,14 +44,16 @@ The service describes what it wants as a specification (filter, order, page, sha
 | `Infrastructure` | Domain | It implements Domain's contracts, and needs nothing from Application |
 | `API` | Application, Infrastructure | Infrastructure only so `Program.cs` can register implementations and run database initialization |
  
+Application also uses one small package, `Microsoft.Extensions.Caching.Abstractions`, for the `HybridCache` type. It is an abstraction, like `IConfiguration`, so Application still references no implementation.
+ 
 **Dependency inversion.** The inner layer declares an interface (`IUnitOfWork`), and the outer layer implements it (`UnitOfWork`). At runtime the call goes outward, to the database. In source code the reference goes inward. This is the "D" in SOLID, and it is what makes the rule possible.
  
 **Dependency injection (DI) and the composition root.** A class asks for what it needs in its constructor (for example `ProductService(IUnitOfWork unitOfWork, PictureUrlSettings pictureUrl)`), and the DI container creates and passes those objects. No class calls `new` on its own collaborators. Each layer registers its services in one extension method (`AddApplication`, `AddInfrastructure`), and `Program.cs` is the composition root: the single place that knows every implementation.
  
 | Lifetime | New instance | Used for |
 | --- | --- | --- |
-| Singleton | Once for the whole app | `TimeProvider`, `PictureUrlSettings` |
-| Scoped | Once per HTTP request | `StoreDbContext`, `UnitOfWork`, `ProductService`, the interceptor |
+| Singleton | Once for the whole app | `TimeProvider`, `PictureUrlSettings`, `BasketSettings`, `IConnectionMultiplexer`, `RedisBasketRepository`, `HybridCache` |
+| Scoped | Once per HTTP request | `StoreDbContext`, `UnitOfWork`, `ProductService`, `BasketService`, `CachedProductLookup`, the interceptor |
 | Transient | Every time requested | Endpoint classes, which hold no state |
  
 A longer-lived service must never depend on a shorter-lived one. A singleton holding a scoped `DbContext` would reuse one context across requests and break.
@@ -77,12 +79,13 @@ README.md
 .gitignore
 Directory.Build.props
 Directory.Packages.props
+docker-compose.yml
 src/
-  E_Commerce.Domain/          Common, Contracts, Entities
-  E_Commerce.Application/     Common/Pagination, Results, Specifications,
-                              Products/Dtos, Projections, Specifications
-  E_Commerce.Infrastructure/  Data/Configurations, Interceptors, Migrations,
-                              Seed, Repositories
+  E_Commerce.Domain/          Baskets, Common, Contracts, Entities
+  E_Commerce.Application/     Common/Caching, Common/Pagination, Results, Specifications,
+                              Baskets/Dtos, Products/Dtos, Projections, Specifications
+  E_Commerce.Infrastructure/  Caching, Data/Configurations, Interceptors, Migrations,
+                              Seed, Redis, Repositories
   E_Commerce.API/             Endpoints, ExceptionHandling, Responses
 tests/
 ```
@@ -151,6 +154,14 @@ Two small types sit in `Domain/Common` because the contracts above use them:
 - **`OrderExpression<TEntity>`** is one sort key that knows how to apply itself to a query. Its implementation is generic over the key type (`TOrderKey`), so `p => p.Price` stays a `decimal` key. Storing keys as `Expression<Func<T, object>>` would box value types and rely on EF removing the conversion, which is a provider detail rather than a guarantee. It needs only `System.Linq`, so Domain stays free of EF Core.
 - **`PagedResult<T>`** holds `Items`, `PageNumber`, `PageSize` and `TotalCount`, plus a `Map` method to convert the items. The repository contract returns it.
  
+### Baskets
+ 
+`CustomerBasket(Id, Items)` and `BasketItem(ProductId, Name, PictureUrl, Price, Quantity)` are immutable records in `Domain/Baskets`. They are not EF Core entities. A basket is a short-lived document stored as JSON in Redis, so it has no `BaseEntity`, no audit dates and no soft delete, and it never enters `StoreDbContext`. The rules (quantity limits, no duplicates) are checked in the service, where user input arrives.
+ 
+Each item keeps the name, picture and price as they were when it was added, so one read returns everything needed to draw the cart, with no join back to SQL. The price can age, so the order module must read the current price from the database when it creates an order. The ID is a `Guid`: the `{id:guid}` route constraint checks it, and a client cannot put odd characters into a Redis key.
+ 
+**`IBasketRepository`** (`GetAsync`, `SaveAsync` with a time to live, `DeleteAsync`) is a separate contract and not part of `IUnitOfWork`. The unit of work commits one SQL transaction, and Redis cannot join it, so putting baskets there would suggest a guarantee that does not exist.
+ 
 ## 3. Infrastructure layer
  
 Infrastructure is where the outside world lives: the database, files, later email and payments. It implements the Domain contracts using EF Core and SQL Server. Its classes are `internal sealed`, so the rest of the solution can only reach them through interfaces. It references only Domain.
@@ -203,6 +214,17 @@ LINQ queries are **deferred**: building them runs nothing, and SQL is sent only 
  
 **`UnitOfWork`** creates repositories on demand and caches them in a `Dictionary<Type, object>` keyed by the entity type, so every call in one request shares the same repository and the same `DbContext`. It is registered as scoped, one instance per request. A plain `Dictionary` is correct here: a scoped object is used by one request at a time, and `DbContext` itself is not thread-safe, so protecting only the dictionary (`ConcurrentDictionary`, or a lock) would add cost without making parallel use safe.
  
+### Redis and the basket
+ 
+Redis is an in-memory key-value store with built-in expiry. It fits a basket because the data is temporary, changes often, has no relations and must be fast. Locally it runs from `docker-compose.yml` (`redis:8-alpine`, port 6379). The connection string is `ConnectionStrings:Redis`. In production it carries a password and TLS, so it belongs in user secrets or an environment variable.
+ 
+- **One `IConnectionMultiplexer`, registered as a singleton.** It is thread-safe and carries all commands over a few shared connections. Creating one per request would waste a connection handshake each time and exhaust sockets. `AbortOnConnectFail = false` lets the API start when Redis is down, and the client reconnects in the background. Only basket calls fail until Redis returns.
+- **`RedisBasketRepository`** (`internal sealed`, singleton) stores each basket as one JSON string under `basket:{id:N}` (`JsonSerializerDefaults.Web`, so camelCase). One `GET` or `SET` is one round trip. A Redis hash would allow changing one item, but every write replaces the whole basket, so it would only add commands.
+- **`SET` carries the expiry** in the same command. It is atomic, so a key can never exist without a time to live.
+- **Last write wins.** Two tabs saving at once keep the later one. A version number checked on write would be the fix if that ever mattered.
+- **`WaitAsync(ct)`.** Redis commands take no `CancellationToken`, so the caller stops waiting when the client disconnects. The command still finishes in Redis, which is harmless here.
+- **`AddCaching`** registers the second Redis user, the L2 of HybridCache (section 6): `AddStackExchangeRedisCache` on the same multiplexer, with `InstanceName = "ecommerce:"` so its keys stay apart from baskets, and `AddHybridCache` with a 64 KB payload limit.
+ 
 ### Seeding
  
 `DataSeeder` loads initial data (6 brands, 4 types, 13 products) so the API has something to return.
@@ -222,6 +244,7 @@ LINQ queries are **deferred**: building them runs nothing, and SQL is sent only 
 - `AddScoped<AuditableEntityInterceptor>()`: scoped so it can later receive the current user.
 - `AddDbContext<StoreDbContext>((serviceProvider, options) => ...)`: the overload with `serviceProvider` lets it resolve the interceptor from the container. `UseSqlServer(...)` picks the provider and reads `ConnectionStrings:DefaultConnection`.
 - `AddScoped<IUnitOfWork, UnitOfWork>()` and the seeder: an interface mapped to its implementation.
+- `AddRedis(configuration)`: the multiplexer and `IBasketRepository`. `AddCaching()`: the Redis L2 and HybridCache. Both are `internal` extension methods in `Infrastructure/Redis` and `Infrastructure/Caching`.
  
 In the connection string, `Server=.\SQLEXPRESS` is the local SQL Express instance, `Trusted_Connection=True` uses my Windows login instead of a password, and `TrustServerCertificate=True` skips certificate validation (acceptable on a development machine only).
  
@@ -235,13 +258,13 @@ Application holds the use cases: what the system does, such as "get a product by
  
 **`Error`** is a record with a `Code` (stable and machine-readable, like `Product.NotFound`), a `Description` (readable) and an `ErrorType` (`Failure`, `Validation`, `NotFound`, `Conflict`). The type says what kind of problem it is, and the API layer decides what that means in HTTP (404, 400, 409), so Application never mentions status codes. A record gives value equality and a short declaration, and `sealed` prevents inheritance.
  
-**`public union Result<T>(T, Error) where T : notnull;`** is a C# 15 union: a value that is exactly one of the listed cases. A method returning `Result<ProductDto>` must give either a `ProductDto` or an `Error`, and the compiler converts either one implicitly, so `return ProductErrors.NotFound;` and `return dto;` both compile. A `switch` over the union is checked for exhaustiveness: forget a case and you get a warning. `where T : notnull` stops `T` from being a nullable type, which would blur "has a value" with "is null". The non-generic `Result(Success, Error)` serves operations with no data to return (a future delete), with `Success` as an empty marker type.
+**`public union Result<T>(T, Error) where T : notnull;`** is a C# 15 union: a value that is exactly one of the listed cases. A method returning `Result<ProductDto>` must give either a `ProductDto` or an `Error`, and the compiler converts either one implicitly, so `return ProductErrors.NotFound;` and `return dto;` both compile. A `switch` over the union is checked for exhaustiveness: forget a case and you get a warning. `where T : notnull` stops `T` from being a nullable type, which would blur "has a value" with "is null". The non-generic `Result(Success, Error)` serves operations with no data to return (deleting a basket), with `Success` as an empty marker type.
  
 A default-initialized union contains nothing, and a `switch` over it throws. So always return a real value or an `Error`.
  
 **Exceptions versus Result.** Exceptions remain for programmer mistakes and truly unexpected failures (database down), which the API's global handler catches. Result is for outcomes the business expects, including invalid user input.
  
-**`ProductErrors`** and **`PagingErrors`** are static classes of pre-built `Error` values, so the same code and message are never retyped in different places.
+**`ProductErrors`**, **`PagingErrors`** and **`BasketErrors`** are static classes of pre-built `Error` values, so the same code and message are never retyped in different places.
  
 ### DTOs and projection
  
@@ -297,9 +320,22 @@ It is `internal` with only the interface public, and scoped because it depends o
  
 **Validating paging input.** `PagingErrors.Validate` returns a validation `Error` (so HTTP 400) when the page number is below 1, when the page size is not between 1 and `MaxPageSize`, or when the page number is so large that `(page - 1) * size` would overflow an `int`. A page above 1 that comes back empty is `Paging.PageOutOfRange`. I reject bad input instead of silently clamping it, for three reasons: a clamp hides client bugs (`pageNumber=0` would quietly work), it would be inconsistent with rejecting pages past the end, and the error message tells the client the limit. `MaxPageSize` is a private constant in `ProductService`, currently 10, while the endpoint's default `pageSize` is 5. It returns a `Result` instead of throwing because bad input is expected, and an exception would become a 500.
  
+### Baskets and the product lookup
+ 
+**`BasketService`** has three operations: `GetAsync`, `UpdateAsync` and `DeleteAsync`.
+ 
+- **The client sends only `productId` and `quantity`.** The server reads name, picture and price from the catalog, so a client cannot set its own price.
+- **`UpdateAsync` replaces the whole basket** (the endpoint is `PUT`, so repeating a request gives the same result, and removing an item means leaving it out). It validates first, with cheap checks before any cache or database call: at most 5 products, quantity 1 to 10, no duplicate products. Duplicates are rejected and not merged, the same reasoning as rejecting bad page numbers instead of clamping them.
+- **A missing product is a validation error (400)**, not a 404: the URL is fine, and the body refers to something that does not exist.
+- **Reading a basket that does not exist returns an empty basket** and writes nothing. Deleting one that does not exist is `Basket.NotFound` (404).
+- **The product lookups run one after another.** They share one scoped `DbContext`, which cannot run two queries at once, so `Task.WhenAll` would throw.
+- **`BasketSettings`** holds the time to live: `Basket:TimeToLiveDays`, 7 by default, restarted on every write.
+ 
+**`IProductLookup`** (`internal`) finds one product as a `ProductDto`. `ProductLookup` runs the projected `ProductByIdSpecification`, and `CachedProductLookup` wraps it with HybridCache (section 6). `BasketService` only knows the interface, so caching was added without changing it. `CacheTags.Catalog` (in `Common/Caching`) is the one shared tag name.
+ 
 ### Registration (`AddApplication`)
  
-It reads `Cloudinary:BaseUrl` (and throws at startup if it is missing, so the mistake shows at once instead of on the first request), registers `PictureUrlSettings` as a singleton, and maps `IProductService` to `ProductService` as scoped. It depends only on the small `IServiceCollection` and `IConfiguration` abstractions, not on the web framework.
+It reads `Cloudinary:BaseUrl` (and throws at startup if it is missing, so the mistake shows at once instead of on the first request), registers `PictureUrlSettings` as a singleton, maps `IProductService` to `ProductService` as scoped, reads `Basket:TimeToLiveDays` into a singleton `BasketSettings`, and registers `ProductLookup` and `CachedProductLookup` (as `IProductLookup`) and `BasketService`. It depends only on the small `IServiceCollection` and `IConfiguration` abstractions, not on the web framework.
  
 **Alternative worth knowing.** Projection in specifications already removes the over-fetching that was the main reason for a separate read model. A query service (an interface in Application, queries in Infrastructure) becomes worth it when reads cross several aggregates or need raw SQL, and it is the first step toward CQRS (separate read and write models). It was discussed but not applied.
  
@@ -315,7 +351,7 @@ The API is the web edge and the runnable host. It receives HTTP, calls Applicati
  
 **`AddEndpoints`** scans the assembly with reflection for non-abstract classes implementing `IEndpoint` and registers each (`TryAddEnumerable` prevents duplicates). **`MapEndpoints`** resolves them all and calls `MapEndpoint`. Endpoints are transient because they hold no state.
  
-**`ProductEndpoints`.** `app.MapGroup("products")` gives all routes a shared prefix, and `WithTags` groups them in Swagger. `MapGet("{id:guid}", ...)` maps a route where `:guid` is a route constraint: a value that is not a GUID does not match, so `/products/brands` can never be read as an ID. The handlers are `static` methods that ask for what they need as parameters: the service (from DI), the `Guid id` (from the route), `pageNumber` and `pageSize` (from the query string, with defaults 1 and 5), and a `CancellationToken` (tied to the request, set when the client disconnects). `WithSummary` and `Produces<T>(status)` describe each route for Swagger, including the 400 for bad paging input. They are required because the handlers return `IResult`, which hides the body type.
+**`ProductEndpoints`.** `app.MapGroup("products")` gives all routes a shared prefix, and `WithTags` groups them in Swagger. `MapGet("{id:guid}", ...)` maps a route where `:guid` is a route constraint: a value that is not a GUID does not match, so `/products/brands` can never be read as an ID. The handlers are `static` methods that ask for what they need as parameters: the service (from DI), the `Guid id` (from the route), `pageNumber` and `pageSize` (from the query string, with defaults 1 and 5), and a `CancellationToken` (tied to the request, set when the client disconnects). `WithSummary` and `Produces<T>(status)` describe each route for Swagger, including the 400 for bad paging input. They are required because the handlers return `IResult`, which hides the body type. The four product routes also call `CacheOutput("Catalog")` (section 6). The basket routes do not.
  
 | Method | Route | Returns |
 | --- | --- | --- |
@@ -323,8 +359,11 @@ The API is the web edge and the runnable host. It receives HTTP, calls Applicati
 | GET | `/api/v1/products/{id}` | One product, or 404 |
 | GET | `/api/v1/products/brands` | All brands |
 | GET | `/api/v1/products/types` | All types |
+| GET | `/api/v1/baskets/{id}` | A basket, empty if none exists yet |
+| PUT | `/api/v1/baskets/{id}` | Replaces the basket with the items sent (400 for invalid items) |
+| DELETE | `/api/v1/baskets/{id}` | Deletes the basket, or 404 |
  
-**Testing by hand.** `Products.http` holds one request per route. A request variable captures a product id from the list response and reuses it in the by-id request, and extra requests cover paging and the error cases (page 0, a page size over the maximum, a page past the end).
+**Testing by hand.** `Products.http` holds one request per route. A request variable captures a product id from the list response and reuses it in the by-id request, and extra requests cover paging and the error cases (page 0, a page size over the maximum, a page past the end). `Baskets.http` does the same for baskets: a save, a read, the three validation errors and a repeated delete.
  
 ### Versioning
  
@@ -369,6 +408,8 @@ Every reply has the same shape, so clients write one parser: `success`, `data` o
  
 `PaginationMeta` validates its inputs and computes `totalPages`, `hasPreviousPage` and `hasNextPage`, so that math lives in one place. `itemCount` is the number of items on this page. It can be lower than `pageSize` on the last page, and it is zero when there are no results. `pageSize` stays the requested capacity, because clients compute offsets and the page count from it.
  
+**Replies without data.** `DeleteAsync` returns the non-generic `Result`, so a third `ToApiResult` overload accepts it and reuses `ApiResult<Success>`. The envelope is the same, with an empty `data` object.
+ 
 ### Exception handling
  
 **`GlobalExceptionHandler`** implements `IExceptionHandler`. It catches anything unexpected, logs the full exception with the method and path (structured logging: `{Method}` and `{Path}` become searchable fields), and returns a 500 in the same unified shape. In Development the description carries the exception message, which saves digging through the console. In every other environment it is a generic sentence, because messages are written for developers and can leak table names, SQL fragments or data values. The `traceId` in the response is what links a client's report to the log entry. `AddExceptionHandler<T>()` registers it, and `UseExceptionHandler()` must be the first middleware so it wraps everything after it. `AddProblemDetails()` stays registered because `UseExceptionHandler()` requires it as a fallback. One rule comes first: if the exception is an `OperationCanceledException` and the request was aborted (`RequestAborted`), the client has gone away, so the handler logs nothing as an error and writes no response.
@@ -376,23 +417,72 @@ Every reply has the same shape, so clients write one parser: `success`, `data` o
 ### `Program.cs` in order
  
 1. `WebApplication.CreateBuilder(args)` loads configuration (`appsettings.json`, the environment-specific file, user secrets in Development, environment variables) and sets up logging and DI.
-2. Services are registered: JSON options, versioning, endpoints, Swagger, `AddApplication`, `AddInfrastructure`, problem details, the exception handler.
+2. Services are registered: JSON options, versioning, endpoints, Swagger, output caching, `AddApplication`, `AddInfrastructure`, problem details, the exception handler.
 3. `builder.Build()` freezes the container and creates the app.
-4. The **middleware pipeline** is built, and order matters because each request passes through it top to bottom: exception handler first, then (development only) database migration, seeding and Swagger, then `UseHttpsRedirection`, then `MapEndpoints`.
+4. The **middleware pipeline** is built, and order matters because each request passes through it top to bottom: exception handler first, then (development only) database migration, seeding and Swagger, then `UseHttpsRedirection`, then `UseOutputCache`, then `MapEndpoints`. The output cache comes after the exception handler so a failure while building a response still becomes the unified 500.
 5. `app.Run()` starts the server.
  
 Migration and seeding run only in Development, through `app.Services.InitializeDatabaseAsync()`, an extension method in Infrastructure that creates a scope (because `DbContext` is scoped and no request exists at startup) and disposes it with `await using`.
  
 ### Configuration and images
  
-- **`appsettings.json`** holds non-secret settings: logging levels, the connection string, the image base URL, `AllowedHosts`.
+- **`appsettings.json`** holds non-secret settings: logging levels, the connection strings (`DefaultConnection` for SQL Server and `Redis`), the image base URL, `Basket:TimeToLiveDays`, `Caching:OutputCacheStore` (`Memory` or `Redis`) and `AllowedHosts`.
 - **User secrets** (`UserSecretsId` in the `.csproj`) store secrets outside the project folder so they are never committed. Production uses environment variables or a secret store.
 - **`launchSettings.json`** defines profiles for local runs: the URLs, whether to open a browser, and `ASPNETCORE_ENVIRONMENT=Development`, which is what switches on seeding and Swagger. Without a profile, the app runs as Production.
 - **Images on Cloudinary.** The database stores only a public ID (such as `SlimFitJeans`), and the query adds the base URL, so images are served by a CDN, resized and converted by URL parameters (`f_auto,q_auto` picks the best format and quality), and survive redeployment, unlike files in `wwwroot`. A wrong public ID gives a Cloudinary 404.
 - **Swagger** (`AddSwaggerGen`, `UseSwagger`, `UseSwaggerUI`) generates an OpenAPI description of the endpoints and a page to try them. It is development-only.
 - **XML documentation and `CS1591`.** `GenerateDocumentationFile` makes the compiler warn about public members without `///` comments. Making API types `internal` removes the warning for them, and the `///` comments document the rest.
  
-## 6. Every pattern in one table
+## 6. Caching and the basket
+ 
+Each store holds the data it suits. The rule: data that is the same for everyone and read far more than it changes can be cached close to the code. Data that belongs to one customer and changes often has one home, Redis.
+ 
+| Data | Where it lives | Why | Lifetime |
+| --- | --- | --- | --- |
+| Basket | Redis only, `basket:{id}` | Every server must see the same basket, and Redis has built-in expiry | 7 days, restarted on every write |
+| Catalog responses | Output cache, memory | The finished JSON is returned before any code runs. The responses are small and cheap to rebuild | 60 seconds, tag `catalog` |
+| Product details for baskets | HybridCache: L1 memory, L2 Redis | A few popular products appear in many baskets | L1 1 minute, L2 10 minutes |
+| Output cache with several servers (optional) | Redis | Cached responses and tag eviction are shared | 60 seconds |
+ 
+```mermaid
+flowchart LR
+    C([Client])
+    C -- "GET /products" --> OC{"Output cache<br/>memory, 60 s"}
+    OC -- miss --> CE["Catalog endpoint<br/>and service"] --> SQL[(SQL Server)]
+    C -- "PUT /baskets/id" --> BS["BasketService"]
+    BS -- "each product" --> L1{"HybridCache L1<br/>memory, 1 min"}
+    L1 -- miss --> L2[("HybridCache L2<br/>Redis, 10 min")]
+    L2 -- miss --> SQL
+    BS -- "SET basket:id with expiry" --> R[("Redis<br/>baskets")]
+```
+ 
+A cache hit skips the box it points past. A basket read never touches a cache layer: it goes to Redis, the single source of truth.
+ 
+**Output caching** stores the finished HTTP response and replays it, so a hit skips the endpoint, the service, the database and the serializer. It is part of ASP.NET Core.
+ 
+- **The `Catalog` policy:** 60 seconds, `SetVaryByQuery("pageNumber", "pageSize")` and the tag `catalog`. By default the key contains the whole query string, so `?x=1`, `?x=2`, ... would create an entry per request and fill memory. Varying only by the two parameters the endpoint reads closes that door.
+- **Opt in per endpoint,** with `CacheOutput("Catalog")`, never with a global base policy. A global policy would also cache `GET /baskets/{id}` and replay one customer's basket to everyone.
+- **Default rules stay on:** only `GET` and `HEAD`, only `200`, nothing for authenticated requests or responses that set cookies. So 400 and 404 replies are never cached.
+- **Locking is on by default,** so when an entry expires and many requests arrive, one builds the response and the others wait for it.
+- **The tag** lets a future write endpoint call `IOutputCacheStore.EvictByTagAsync` and drop every catalog response at once.
+- **Trade-off:** `meta.traceId` is part of the body, so a cached 200 repeats the trace ID of the request that filled the cache. Errors are never cached, so nobody needs a trace ID from a cached reply.
+- **Limit:** random product IDs give uncached 404s, so each one still queries SQL.
+- **The store is memory by default.** Setting `Caching:OutputCacheStore` to `Redis` registers `AddStackExchangeRedisOutputCache` (package `Microsoft.AspNetCore.OutputCaching.StackExchangeRedis`, its own connection, `InstanceName = "ecommerce-output:"`). Use it only with two or more servers: it makes eviction and cached responses shared, but adds a network round trip to every hit.
+ 
+**HybridCache** combines a memory cache (L1) with Redis as the second level (L2), serializes values, and protects against stampedes: when many callers miss on one key together, one runs the factory and the rest wait for its result. That protection is per server, so three servers can cause up to three queries for a cold key.
+ 
+- **`CachedProductLookup`** calls `GetOrCreateAsync` with the key `product:{id:N}`, built from a `Guid` and never from raw request text. It uses the stateful overload with a `static` lambda, so nothing is allocated on a hit.
+- **L1 is shorter than L2.** The L1 lifetime is the longest another server can keep an old value after Redis changed. L2 is long because even a Redis hit saves a SQL query. A restarted or second server fills its memory from Redis and skips SQL.
+- **Missing products are not kept.** If the lookup returns `null`, the entry is removed, so a product created later is found at once.
+- **Tags:** entries carry `catalog`. `RemoveByTagAsync` marks every older entry as expired. It is logical, so old values stay in memory and Redis until they expire but are never served.
+- **The basket price can be stale:** up to 10 minutes old when copied from the cache, then it stays in the basket for days. That is fine to display. An order must use the current price from the database.
+- **Not on `ProductService`,** because the output cache already covers those endpoints, and caching them twice would use memory twice for the same data.
+ 
+**Memory or Redis, how I decide.** Memory is fastest: a dictionary read inside the process. A Redis call is a network round trip plus serialization, and an indexed SQL query through EF Core costs more than both. So memory comes first whenever being one server out of date for a minute is acceptable, and Redis is used where servers must agree (the basket) or where a cold server should not hit the database (HybridCache L2). The actual numbers on my machine are worth measuring: `redis-cli --latency` and the SQL log show them.
+ 
+**Open question.** What HybridCache and the product routes do while Redis is stopped has not been checked yet. The basket routes fail with a 500 through the global handler.
+ 
+## 7. Every pattern in one table
  
 I use this as a revision sheet: for each idea, the problem it removes and where it lives in the code.
  
@@ -426,7 +516,14 @@ I use this as a revision sheet: for each idea, the problem it removes and where 
 | Global exception handling | Stack traces leaking and inconsistent 500s | `GlobalExceptionHandler` |
 | Secrets and configuration | Passwords and keys committed to Git | User secrets, `appsettings.json` |
 | CDN for images | Images lost on redeploy, no resizing | Cloudinary public IDs and base URL |
+| Key-value store with expiry | Temporary data kept in SQL, slow and never cleaned up | Redis, `RedisBasketRepository` |
+| Singleton connection multiplexer | A Redis connection opened per request | `AddRedis` |
+| Document storage | Table joins for data read as a whole | `CustomerBasket` stored as JSON |
+| Output caching | Rebuilding the same catalog response for every request | `AddOutputCache`, `CacheOutput("Catalog")` |
+| Two-level cache with stampede protection | Many requests querying SQL for one cold key | `HybridCache`, `CachedProductLookup` |
+| Cache invalidation by tag | Stale entries after a catalog change | `CacheTags.Catalog` |
+| Server-side pricing | Clients choosing their own price | `BasketService` reads the catalog |
 | Central build configuration | Settings and package versions repeated in every project | `Directory.Build.props`, `Directory.Packages.props`, `.editorconfig` |
 | Conventional commits | History nobody can read | `feat:`, `fix:`, `refactor:` messages |
  
-**Considered but not applied:** CQRS and MediatR (separate read and write paths, a dispatcher), a query service for reads that cross several aggregates, write endpoints (create, update, delete), exposing the product filters on the endpoint (the specification already supports them), authentication and authorization, and a validation library for request bodies. Automated tests are also next: the `tests/` folder is waiting. They are the natural next topics once this base is clear.
+**Considered but not applied:** CQRS and MediatR (separate read and write paths, a dispatcher), a query service for reads that cross several aggregates, write endpoints for the catalog (create, update, delete), a Redis hash per basket item, a version check for concurrent basket writes, Redis health checks and a 503 for an unavailable Redis, exposing the product filters on the endpoint (the specification already supports them), authentication and authorization, and a validation library for request bodies. Automated tests are also next: the `tests/` folder is waiting. They are the natural next topics once this base is clear.

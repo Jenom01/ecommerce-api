@@ -304,7 +304,7 @@ I moved off AutoMapper because it became commercially licensed, and then dropped
  
 The product specifications:
  
-- `ProductListSpecification`: filters (brand, type, name search, price range), ordered by name, paged.
+- `ProductListSpecification`: filters (brand, type, name search, price range), a sort option (`ProductSort`: name or price, ascending or descending), paged. Price sorts add the name as a second key, and the evaluator adds the `Id` last, so equal values keep a stable order across pages.
 - `ProductByIdSpecification`: one product.
 - `BrandsSpecification` and `TypesSpecification`: ordered by name.
  
@@ -312,7 +312,7 @@ The product specifications:
  
 **`ProductService`** is the use case class. It receives `IUnitOfWork` and `PictureUrlSettings`, builds a specification, asks the repository for DTOs and returns a `Result`. It never touches `DbContext`.
  
-- `GetAllAsync(pageNumber, pageSize)` validates the paging input, calls `GetPagedAsync`, and returns a `PagedResult<ProductDto>`.
+- `GetAllAsync(ProductQuery query)` validates the paging input and the filters (`ProductQueryErrors`), maps the `sort` text to `ProductSort` through a fixed, case-insensitive whitelist (`ProductSortOptions`, an unknown value is `Product.InvalidSort`, a 400), builds the specification, calls `GetPagedAsync`, and returns a `PagedResult<ProductDto>`. The count uses the same filters, so `totalCount` describes the filtered list. An unknown brand or type gives an empty list, not a 404.
 - `GetByIdAsync` returns `ProductErrors.NotFound` when the repository gives `null`.
 - `GetAllBrandsAsync` and `GetAllTypesAsync` return the ordered lists.
  
@@ -351,11 +351,11 @@ The API is the web edge and the runnable host. It receives HTTP, calls Applicati
  
 **`AddEndpoints`** scans the assembly with reflection for non-abstract classes implementing `IEndpoint` and registers each (`TryAddEnumerable` prevents duplicates). **`MapEndpoints`** resolves them all and calls `MapEndpoint`. Endpoints are transient because they hold no state.
  
-**`ProductEndpoints`.** `app.MapGroup("products")` gives all routes a shared prefix, and `WithTags` groups them in Swagger. `MapGet("{id:guid}", ...)` maps a route where `:guid` is a route constraint: a value that is not a GUID does not match, so `/products/brands` can never be read as an ID. The handlers are `static` methods that ask for what they need as parameters: the service (from DI), the `Guid id` (from the route), `pageNumber` and `pageSize` (from the query string, with defaults 1 and 5), and a `CancellationToken` (tied to the request, set when the client disconnects). `WithSummary` and `Produces<T>(status)` describe each route for Swagger, including the 400 for bad paging input. They are required because the handlers return `IResult`, which hides the body type. The four product routes also call `CacheOutput("Catalog")` (section 6). The basket routes do not.
+**`ProductEndpoints`.** `app.MapGroup("products")` gives all routes a shared prefix, and `WithTags` groups them in Swagger. `MapGet("{id:guid}", ...)` maps a route where `:guid` is a route constraint: a value that is not a GUID does not match, so `/products/brands` can never be read as an ID. The handlers are `static` methods that ask for what they need as parameters: the service (from DI), the `Guid id` (from the route), a `ProductQuery` (the whole query string, bound with `[AsParameters]`: `pageNumber` and `pageSize` with defaults 1 and 5, plus the optional filters and sort), and a `CancellationToken` (tied to the request, set when the client disconnects). `WithSummary` and `Produces<T>(status)` describe each route for Swagger, including the 400 for bad paging input. They are required because the handlers return `IResult`, which hides the body type. The four product routes also call `CacheOutput("Catalog")` (section 6). The basket routes do not.
  
 | Method | Route | Returns |
 | --- | --- | --- |
-| GET | `/api/v1/products?pageNumber=1&pageSize=5` | A page of products |
+| GET | `/api/v1/products?pageNumber=1&pageSize=5` | A page of products, with optional filters and sorting (below) |
 | GET | `/api/v1/products/{id}` | One product, or 404 |
 | GET | `/api/v1/products/brands` | All brands |
 | GET | `/api/v1/products/types` | All types |
@@ -363,7 +363,19 @@ The API is the web edge and the runnable host. It receives HTTP, calls Applicati
 | PUT | `/api/v1/baskets/{id}` | Replaces the basket with the items sent (400 for invalid items) |
 | DELETE | `/api/v1/baskets/{id}` | Deletes the basket, or 404 |
  
-**Testing by hand.** `Products.http` holds one request per route. A request variable captures a product id from the list response and reuses it in the by-id request, and extra requests cover paging and the error cases (page 0, a page size over the maximum, a page past the end). `Baskets.http` does the same for baskets: a save, a read, the three validation errors and a repeated delete.
+**Query parameters of the product list.** All are optional and combine with AND.
+ 
+| Parameter | Meaning |
+| --- | --- |
+| `pageNumber`, `pageSize` | Paging (defaults 1 and 5, page size at most 10) |
+| `brandId`, `typeId` | Only products of that brand or type |
+| `search` | Name contains the text (up to 100 characters) |
+| `minPrice`, `maxPrice` | Inclusive price range; not negative, min not above max |
+| `sort` | `nameAsc` (default), `nameDesc`, `priceAsc`, `priceDesc` |
+ 
+Example: `/api/v1/products?brandId=...&minPrice=100&sort=priceDesc`. Invalid values return the standard 400 envelope (`Product.InvalidPrice`, `Product.InvalidPriceRange`, `Product.SearchTooLong`, `Product.InvalidSort`).
+ 
+**Testing by hand.** `Products.http` holds one request per route. A request variable captures a product id from the list response and reuses it in the by-id request, and extra requests cover paging, every filter and sort option, combined queries, a cache check, and the error cases (page 0, a page size over the maximum, a page past the end, invalid prices, an unknown sort, malformed values, a non-GUID id). `Baskets.http` does the same for baskets: a save, a read, the three validation errors and a repeated delete.
  
 ### Versioning
  
@@ -412,7 +424,9 @@ Every reply has the same shape, so clients write one parser: `success`, `data` o
  
 ### Exception handling
  
-**`GlobalExceptionHandler`** implements `IExceptionHandler`. It catches anything unexpected, logs the full exception with the method and path (structured logging: `{Method}` and `{Path}` become searchable fields), and returns a 500 in the same unified shape. In Development the description carries the exception message, which saves digging through the console. In every other environment it is a generic sentence, because messages are written for developers and can leak table names, SQL fragments or data values. The `traceId` in the response is what links a client's report to the log entry. `AddExceptionHandler<T>()` registers it, and `UseExceptionHandler()` must be the first middleware so it wraps everything after it. `AddProblemDetails()` stays registered because `UseExceptionHandler()` requires it as a fallback. One rule comes first: if the exception is an `OperationCanceledException` and the request was aborted (`RequestAborted`), the client has gone away, so the handler logs nothing as an error and writes no response.
+**`GlobalExceptionHandler`** implements `IExceptionHandler`. It catches anything unexpected, logs the full exception with the method and path (structured logging: `{Method}` and `{Path}` become searchable fields), and returns a 500 in the same unified shape. In Development the description carries the exception message, which saves digging through the console. In every other environment it is a generic sentence, because messages are written for developers and can leak table names, SQL fragments or data values. The `traceId` in the response is what links a client's report to the log entry. `AddExceptionHandler<T>()` registers it, and `UseExceptionHandler()` must be the first middleware so it wraps everything after it. `AddProblemDetails()` stays registered because `UseExceptionHandler()` requires it as a fallback. One rule comes first: if the exception is an `OperationCanceledException` and the request was aborted (`RequestAborted`), the client has gone away, so the handler logs nothing as an error and writes no response. A `BadHttpRequestException` (a query value the framework cannot bind, such as `?brandId=abc`) is logged as information and returned as a 400 `Request.Invalid` with the exception's own status code; in Development the description carries the binding message.
+ 
+**`UseStatusCodePages`** covers responses that have a status but no body, which neither the endpoints nor the exception handler produce: a request that matches no route (such as `/products/abc`, rejected by the `:guid` constraint) or a wrong method. It writes the same envelope with `Request.NotFound`, `Request.MethodNotAllowed` or `Request.Failed`, so clients never receive an empty error.
  
 ### `Program.cs` in order
  
@@ -461,7 +475,7 @@ A cache hit skips the box it points past. The dotted line is the output cache's 
  
 **Output caching** stores the finished HTTP response and replays it, so a hit skips the endpoint, the service, the database and the serializer. It is part of ASP.NET Core.
  
-- **The `Catalog` policy:** 60 seconds, `SetVaryByQuery("pageNumber", "pageSize")` and the tag `catalog`. By default the key contains the whole query string, so `?x=1`, `?x=2`, ... would create an entry per request and fill memory. Varying only by the two parameters the endpoint reads closes that door.
+- **The `Catalog` policy:** 60 seconds, `SetVaryByQuery` with every parameter that changes the response (`pageNumber`, `pageSize`, `brandId`, `typeId`, `search`, `minPrice`, `maxPrice`, `sort`) and the tag `catalog`. By default the key contains the whole query string, so `?x=1`, `?x=2`, ... would create an entry per request and fill memory. Listing only the parameters the endpoint reads closes that door, and listing all of them keeps a filtered page from being answered with another page's cache entry. Requests with `search` skip the cache, because free text produces too many distinct keys.
 - **Opt in per endpoint,** with `CacheOutput("Catalog")`, never with a global base policy. A global policy would also cache `GET /baskets/{id}` and replay one customer's basket to everyone.
 - **Default rules stay on:** only `GET` and `HEAD`, only `200`, nothing for authenticated requests or responses that set cookies. So 400 and 404 replies are never cached.
 - **Locking is on by default,** so when an entry expires and many requests arrive, one builds the response and the others wait for it.
@@ -514,6 +528,7 @@ I use this as a revision sheet: for each idea, the problem it removes and where 
 | Minimal API with endpoint classes | Heavy controllers and a growing `Program.cs` | `IEndpoint`, `ProductEndpoints` |
 | API versioning | Breaking existing clients when the contract changes | `AddApiVersioning`, route group |
 | Unified response envelope | Clients parsing a different shape per outcome | `ApiResponse` union, `ApiResult` |
+| Error envelope for empty 4xx | Bare 404 and 405 responses with no body | `UseStatusCodePages` in `Program.cs` |
 | Global exception handling | Stack traces leaking and inconsistent 500s | `GlobalExceptionHandler` |
 | Secrets and configuration | Passwords and keys committed to Git | User secrets, `appsettings.json` |
 | CDN for images | Images lost on redeploy, no resizing | Cloudinary public IDs and base URL |
@@ -525,6 +540,9 @@ I use this as a revision sheet: for each idea, the problem it removes and where 
 | Cache invalidation by tag | Stale entries after a catalog change | `CacheTags.Catalog` |
 | Server-side pricing | Clients choosing their own price | `BasketService` reads the catalog |
 | Central build configuration | Settings and package versions repeated in every project | `Directory.Build.props`, `Directory.Packages.props`, `.editorconfig` |
+| Parameter object | A long list of query parameters in every signature | `ProductQuery` with `[AsParameters]` |
+| Whitelisted sorting | Client-chosen column names, numeric enum values | `ProductSortOptions` maps text to `ProductSort` |
+| Vary by every parameter | A cached page served for the wrong filter | `SetVaryByQuery(...)` in the `Catalog` policy |
 | Conventional commits | History nobody can read | `feat:`, `fix:`, `refactor:` messages |
  
-**Considered but not applied:** CQRS and MediatR (separate read and write paths, a dispatcher), a query service for reads that cross several aggregates, write endpoints for the catalog (create, update, delete), a Redis hash per basket item, a version check for concurrent basket writes, Redis health checks and a 503 for an unavailable Redis, exposing the product filters on the endpoint (the specification already supports them), authentication and authorization, and a validation library for request bodies. Automated tests are also next: the `tests/` folder is waiting. They are the natural next topics once this base is clear.
+**Considered but not applied:** CQRS and MediatR (separate read and write paths, a dispatcher), a query service for reads that cross several aggregates, write endpoints for the catalog (create, update, delete), a Redis hash per basket item, a version check for concurrent basket writes, Redis health checks and a 503 for an unavailable Redis, full-text search (the current search is `LIKE '%text%'`, which cannot use an index), sorting by arbitrary columns, authentication and authorization, and a validation library for request bodies. Automated tests are also next: the `tests/` folder is waiting. They are the natural next topics once this base is clear.

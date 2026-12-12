@@ -1,4 +1,5 @@
 ﻿using E_Commerce.Domain.Contracts;
+using E_Commerce.Infrastructure.Caching;
 using E_Commerce.Infrastructure.Data;
 using E_Commerce.Infrastructure.Data.Interceptors;
 using E_Commerce.Infrastructure.Data.Seed;
@@ -26,6 +27,7 @@ public static class DependencyInjection
         services.AddScoped<IDataSeeder, DataSeeder>();
 
         services.AddRedis(configuration);
+        services.AddCaching();
 
         return services;
     }

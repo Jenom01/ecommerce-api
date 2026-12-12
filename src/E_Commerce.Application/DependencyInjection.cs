@@ -24,7 +24,8 @@ public static class DependencyInjection
             throw new InvalidOperationException("Basket:TimeToLiveDays must be at least 1.");
 
         services.AddSingleton(new BasketSettings(TimeSpan.FromDays(days)));
-        services.AddScoped<IProductLookup, ProductLookup>();
+        services.AddScoped<ProductLookup>();
+        services.AddScoped<IProductLookup, CachedProductLookup>();
         services.AddScoped<IBasketService, BasketService>();
 
         return services;

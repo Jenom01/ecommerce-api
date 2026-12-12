@@ -440,14 +440,15 @@ Each store holds the data it suits. The rule: data that is the same for everyone
 | Data | Where it lives | Why | Lifetime |
 | --- | --- | --- | --- |
 | Basket | Redis only, `basket:{id}` | Every server must see the same basket, and Redis has built-in expiry | 7 days, restarted on every write |
-| Catalog responses | Output cache, memory | The finished JSON is returned before any code runs. The responses are small and cheap to rebuild | 60 seconds, tag `catalog` |
+| Catalog responses | Output cache, memory by default | The finished JSON is returned before any code runs. The responses are small and cheap to rebuild | 60 seconds, tag `catalog` |
 | Product details for baskets | HybridCache: L1 memory, L2 Redis | A few popular products appear in many baskets | L1 1 minute, L2 10 minutes |
-| Output cache with several servers (optional) | Redis | Cached responses and tag eviction are shared | 60 seconds |
+| Output cache store, when `Caching:OutputCacheStore` is `Redis` | Redis | Cached responses and tag eviction are shared between servers | 60 seconds |
  
 ```mermaid
 flowchart LR
     C([Client])
-    C -- "GET /products" --> OC{"Output cache<br/>memory, 60 s"}
+    C -- "GET /products" --> OC{"Output cache<br/>60 s"}
+    OC -. "store: memory by default,<br/>Redis if configured" .-> OR[("Redis<br/>output cache")]
     OC -- miss --> CE["Catalog endpoint<br/>and service"] --> SQL[(SQL Server)]
     C -- "PUT /baskets/id" --> BS["BasketService"]
     BS -- "each product" --> L1{"HybridCache L1<br/>memory, 1 min"}
@@ -456,7 +457,7 @@ flowchart LR
     BS -- "SET basket:id with expiry" --> R[("Redis<br/>baskets")]
 ```
  
-A cache hit skips the box it points past. A basket read never touches a cache layer: it goes to Redis, the single source of truth.
+A cache hit skips the box it points past. The dotted line is the output cache's store: memory unless `Caching:OutputCacheStore` is `Redis`. A basket read never touches a cache layer: it goes to Redis, the single source of truth.
  
 **Output caching** stores the finished HTTP response and replays it, so a hit skips the endpoint, the service, the database and the serializer. It is part of ASP.NET Core.
  

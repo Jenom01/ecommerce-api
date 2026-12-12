@@ -13,7 +13,8 @@ internal sealed class ProductEndpoints : IEndpoint
         group.MapGet("", GetProducts)
             .CacheOutput("Catalog")
             .WithSummary("Retrieves a page of products. " +
-                "Filter with brandId, typeId, search, minPrice and maxPrice.")
+                "Filter with brandId, typeId, search, minPrice and maxPrice. " +
+                "Sort with sort=nameAsc, nameDesc, priceAsc, priceDesc.")
             .Produces<SuccessResponse<IReadOnlyList<ProductDto>>>()
             .Produces<ErrorResponse>(StatusCodes.Status400BadRequest)
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);

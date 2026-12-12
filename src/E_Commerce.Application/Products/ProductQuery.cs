@@ -8,4 +8,5 @@ public sealed record ProductQuery(
     Guid? TypeId = null,
     string? Search = null,
     decimal? MinPrice = null,
-    decimal? MaxPrice = null);
+    decimal? MaxPrice = null,
+    string? Sort = null);

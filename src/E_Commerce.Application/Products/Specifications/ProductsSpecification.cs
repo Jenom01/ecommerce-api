@@ -10,7 +10,8 @@ internal sealed class ProductListSpecification : BaseSpecification<Product, Guid
     public ProductListSpecification(
         string pictureBaseUrl, int pageNumber, int pageSize,
         Guid? brandId = null, Guid? typeId = null, string? search = null,
-        decimal? minPrice = null, decimal? maxPrice = null)
+        decimal? minPrice = null, decimal? maxPrice = null,
+        ProductSort sort = ProductSort.NameAsc)
         : base(ProductProjections.ToDto(pictureBaseUrl))
     {
         if (brandId.HasValue) AddCriteria(p => p.BrandId == brandId.Value);
@@ -19,8 +20,32 @@ internal sealed class ProductListSpecification : BaseSpecification<Product, Guid
         if (minPrice.HasValue) AddCriteria(p => p.Price >= minPrice.Value);
         if (maxPrice.HasValue) AddCriteria(p => p.Price <= maxPrice.Value);
 
-        AddOrderBy(p => p.Name);
+        ApplySort(sort);
         ApplyPaging(pageNumber, pageSize);
+    }
+
+    private void ApplySort(ProductSort sort)
+    {
+        switch (sort)
+        {
+            case ProductSort.NameDesc:
+                AddOrderByDescending(p => p.Name);
+                break;
+
+            case ProductSort.PriceAsc:
+                AddOrderBy(p => p.Price);
+                AddThenBy(p => p.Name);
+                break;
+
+            case ProductSort.PriceDesc:
+                AddOrderByDescending(p => p.Price);
+                AddThenBy(p => p.Name);
+                break;
+
+            default:
+                AddOrderBy(p => p.Name);
+                break;
+        }
     }
 }
 

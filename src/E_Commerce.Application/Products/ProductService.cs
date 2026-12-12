@@ -21,12 +21,15 @@ internal sealed class ProductService(IUnitOfWork unitOfWork, PictureUrlSettings 
         if (ProductQueryErrors.Validate(query) is { } queryError)
             return queryError;
 
+        if (!ProductSortOptions.TryParse(query.Sort, out var sort))
+            return ProductErrors.InvalidSort;
+
         var search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim();
 
         var spec = new ProductListSpecification(
             pictureUrl.BaseUrl, query.PageNumber, query.PageSize,
             brandId: query.BrandId, typeId: query.TypeId, search: search,
-            minPrice: query.MinPrice, maxPrice: query.MaxPrice);
+            minPrice: query.MinPrice, maxPrice: query.MaxPrice, sort: sort);
 
         var page = await unitOfWork.GetRepository<Product, Guid>().GetPagedAsync(spec, ct);
 

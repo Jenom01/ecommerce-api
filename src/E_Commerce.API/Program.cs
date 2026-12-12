@@ -48,7 +48,7 @@ builder.Services.AddOutputCache(options =>
         .With(context => !context.HttpContext.Request.Query.ContainsKey("search"))
         .Expire(TimeSpan.FromSeconds(60))
         .SetVaryByQuery("pageNumber", "pageSize", "brandId", "typeId",
-            "search", "minPrice", "maxPrice")
+            "search", "minPrice", "maxPrice", "sort")
         .Tag(CacheTags.Catalog));
 });
 

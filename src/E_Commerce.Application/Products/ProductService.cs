@@ -8,19 +8,29 @@ using E_Commerce.Domain.Entities;
 
 namespace E_Commerce.Application.Products;
 
-internal sealed class ProductService(IUnitOfWork unitOfWork, PictureUrlSettings pictureUrl) : IProductService
+internal sealed class ProductService(IUnitOfWork unitOfWork, PictureUrlSettings pictureUrl)
+    : IProductService
 {
     private const int MaxPageSize = 10;
 
-    public async Task<Result<PagedResult<ProductDto>>> GetAllAsync(int pageNumber, int pageSize, CancellationToken ct = default)
+    public async Task<Result<PagedResult<ProductDto>>> GetAllAsync(ProductQuery query, CancellationToken ct = default)
     {
-        if (PagingErrors.Validate(pageNumber, pageSize, MaxPageSize) is { } error)
-            return error;
+        if (PagingErrors.Validate(query.PageNumber, query.PageSize, MaxPageSize) is { } pagingError)
+            return pagingError;
 
-        var page = await unitOfWork.GetRepository<Product, Guid>()
-            .GetPagedAsync(new ProductListSpecification(pictureUrl.BaseUrl, pageNumber, pageSize), ct);
+        if (ProductQueryErrors.Validate(query) is { } queryError)
+            return queryError;
 
-        if (page.Items.Count == 0 && pageNumber > 1)
+        var search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim();
+
+        var spec = new ProductListSpecification(
+            pictureUrl.BaseUrl, query.PageNumber, query.PageSize,
+            brandId: query.BrandId, typeId: query.TypeId, search: search,
+            minPrice: query.MinPrice, maxPrice: query.MaxPrice);
+
+        var page = await unitOfWork.GetRepository<Product, Guid>().GetPagedAsync(spec, ct);
+
+        if (page.Items.Count == 0 && query.PageNumber > 1)
             return PagingErrors.PageOutOfRange;
 
         return page;

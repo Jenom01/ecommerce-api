@@ -12,7 +12,8 @@ internal sealed class ProductEndpoints : IEndpoint
 
         group.MapGet("", GetProducts)
             .CacheOutput("Catalog")
-            .WithSummary("Retrieves a page of products.")
+            .WithSummary("Retrieves a page of products. " +
+                "Filter with brandId, typeId, search, minPrice and maxPrice.")
             .Produces<SuccessResponse<IReadOnlyList<ProductDto>>>()
             .Produces<ErrorResponse>(StatusCodes.Status400BadRequest)
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
@@ -37,8 +38,9 @@ internal sealed class ProductEndpoints : IEndpoint
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
     }
 
-    private static async Task<IResult> GetProducts(IProductService service, CancellationToken ct, int pageNumber = 1, int pageSize = 5)
-        => (await service.GetAllAsync(pageNumber, pageSize, ct)).ToApiResult("Products retrieved successfully.");
+    private static async Task<IResult> GetProducts([AsParameters] ProductQuery query,
+        IProductService service, CancellationToken ct, int pageNumber = 1, int pageSize = 5)
+            => (await service.GetAllAsync(query, ct)).ToApiResult("Products retrieved successfully.");
 
     private static async Task<IResult> GetProduct(Guid id, IProductService service, CancellationToken ct)
         => (await service.GetByIdAsync(id, ct)).ToApiResult("Product retrieved successfully.");

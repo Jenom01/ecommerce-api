@@ -45,8 +45,10 @@ if (string.Equals(builder.Configuration["Caching:OutputCacheStore"], "Redis",
 builder.Services.AddOutputCache(options =>
 {
     options.AddPolicy("Catalog", policy => policy
+        .With(context => !context.HttpContext.Request.Query.ContainsKey("search"))
         .Expire(TimeSpan.FromSeconds(60))
-        .SetVaryByQuery("pageNumber", "pageSize")
+        .SetVaryByQuery("pageNumber", "pageSize", "brandId", "typeId",
+            "search", "minPrice", "maxPrice")
         .Tag(CacheTags.Catalog));
 });
 

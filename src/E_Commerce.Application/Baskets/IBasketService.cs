@@ -3,6 +3,9 @@ using E_Commerce.Application.Common.Results;
 
 namespace E_Commerce.Application.Baskets;
 
+/// <summary>
+/// The basket use cases the API calls.
+/// </summary>
 public interface IBasketService
 {
     Task<Result<BasketDto>> GetAsync(Guid id, CancellationToken ct = default);

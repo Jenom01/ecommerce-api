@@ -2,6 +2,10 @@
 
 namespace E_Commerce.Application.Common.Pagination;
 
+/// <summary>
+/// Paging errors and the paging validation, shared by every paged list.
+/// Static and internal: it holds no state and is only used inside this project.
+/// </summary>
 internal static class PagingErrors
 {
     public static readonly Error InvalidPageNumber =

@@ -5,9 +5,14 @@ using E_Commerce.Domain.Baskets;
 
 namespace E_Commerce.Application.Baskets;
 
+/// <summary>
+/// Basket rules: limits, duplicates, and product details. The client sends only product ids and
+/// quantities; name and price are read from the catalog here, so a client cannot choose its own price.
+/// </summary>
 internal sealed class BasketService(IBasketRepository baskets, IProductLookup products,
     BasketSettings settings) : IBasketService
 {
+    // Business limits. They keep a basket small and bound what a client can store in Redis.
     private const int MaxItems = 5;
     private const int MaxQuantity = 10;
 
@@ -30,6 +35,7 @@ internal sealed class BasketService(IBasketRepository baskets, IProductLookup pr
 
         var items = new List<BasketItem>(request.Items.Count);
 
+        // Sequential on purpose: the list is at most MaxItems long, and the lookups are usually cache hits.
         foreach (var requested in request.Items)
         {
             var product = await products.FindAsync(requested.ProductId, ct);
@@ -47,6 +53,7 @@ internal sealed class BasketService(IBasketRepository baskets, IProductLookup pr
 
     public async Task<Result> DeleteAsync(Guid id, CancellationToken ct = default)
     {
+        // Delete says 404 when there was nothing to delete; Get returns an empty basket instead.
         if (await baskets.DeleteAsync(id, ct)) return new Success();
         return BasketErrors.NotFound;
     }

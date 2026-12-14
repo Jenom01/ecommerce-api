@@ -5,6 +5,10 @@ using E_Commerce.Domain.Entities;
 
 namespace E_Commerce.Application.Products.Specifications;
 
+/// <summary>
+/// The product list query: optional filters (AND), one sort option and paging.
+/// A filter is only added when its value is given, so an unused filter costs nothing in SQL.
+/// </summary>
 internal sealed class ProductListSpecification : BaseSpecification<Product, Guid, ProductDto>
 {
     public ProductListSpecification(
@@ -24,6 +28,7 @@ internal sealed class ProductListSpecification : BaseSpecification<Product, Guid
         ApplyPaging(pageNumber, pageSize);
     }
 
+    // Price sorts add the name as a second key, so equal prices keep a fixed order. The evaluator adds Id last.
     private void ApplySort(ProductSort sort)
     {
         switch (sort)
@@ -49,18 +54,27 @@ internal sealed class ProductListSpecification : BaseSpecification<Product, Guid
     }
 }
 
+/// <summary>
+/// One product by id, projected to a DTO.
+/// </summary>
 internal sealed class ProductByIdSpecification : BaseSpecification<Product, Guid, ProductDto>
 {
     public ProductByIdSpecification(Guid id, string pictureBaseUrl)
         : base(ProductProjections.ToDto(pictureBaseUrl), p => p.Id == id) { }
 }
 
+/// <summary>
+/// All brands, ordered by name.
+/// </summary>
 internal sealed class BrandsSpecification : BaseSpecification<ProductBrand, Guid, ProductBrandDto>
 {
     public BrandsSpecification() : base(b => new ProductBrandDto(b.Id, b.Name))
         => AddOrderBy(b => b.Name);
 }
 
+/// <summary>
+/// All types, ordered by name.
+/// </summary>
 internal sealed class TypesSpecification : BaseSpecification<ProductType, Guid, ProductTypeDto>
 {
     public TypesSpecification() : base(t => new ProductTypeDto(t.Id, t.Name))

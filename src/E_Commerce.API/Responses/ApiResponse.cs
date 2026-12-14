@@ -4,6 +4,7 @@ namespace E_Commerce.API.Responses;
 
 /// <summary>The body of every API reply: either a success or an error.</summary>
 /// <typeparam name="T">The type of data returned on success.</typeparam>
+// A union, so a reply is exactly a success or an error and a switch must handle both.
 internal union ApiResponse<T>(SuccessResponse<T>, ErrorResponse);
 
 /// <summary>A successful reply.</summary>

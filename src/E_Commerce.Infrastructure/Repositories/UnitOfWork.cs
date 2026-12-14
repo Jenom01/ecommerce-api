@@ -4,6 +4,10 @@ using E_Commerce.Infrastructure.Data;
 
 namespace E_Commerce.Infrastructure.Repositories;
 
+/// <summary>
+/// Hands out repositories that share one <c>DbContext</c> and saves them together.
+/// Registered per request (scoped), like the context.
+/// </summary>
 internal sealed class UnitOfWork(StoreDbContext dbContext) : IUnitOfWork
 {
     private readonly Dictionary<Type, object> _repositories = [];

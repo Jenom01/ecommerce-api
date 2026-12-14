@@ -4,12 +4,17 @@ using E_Commerce.Application.Products.Dtos;
 
 namespace E_Commerce.API.Endpoints.Products;
 
+/// <summary>
+/// Product routes. Handlers are static methods because they need no instance state;
+/// everything they use arrives as parameters (injected services, route and query values).
+/// </summary>
 internal sealed class ProductEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("products").WithTags("products");
 
+        // CacheOutput("Catalog") stores the finished response for 60 seconds. Responses are public catalog data, so sharing them is safe.
         group.MapGet("", GetProducts)
             .CacheOutput("Catalog")
             .WithSummary("Retrieves a page of products. " +
@@ -39,8 +44,9 @@ internal sealed class ProductEndpoints : IEndpoint
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
     }
 
+    // [AsParameters] binds the whole query string into ProductQuery.
     private static async Task<IResult> GetProducts([AsParameters] ProductQuery query,
-        IProductService service, CancellationToken ct, int pageNumber = 1, int pageSize = 5)
+        IProductService service, CancellationToken ct)
             => (await service.GetAllAsync(query, ct)).ToApiResult("Products retrieved successfully.");
 
     private static async Task<IResult> GetProduct(Guid id, IProductService service, CancellationToken ct)

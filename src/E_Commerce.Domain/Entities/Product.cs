@@ -2,6 +2,10 @@
 
 namespace E_Commerce.Domain.Entities;
 
+/// <summary>
+/// A product in the catalog. State is changed only through methods that validate it,
+/// so a Product can never hold an invalid price or an empty name.
+/// </summary>
 public class Product : BaseEntity<Guid>
 {
     public const int MaxNameLength = 100;
@@ -19,6 +23,7 @@ public class Product : BaseEntity<Guid>
     public Guid TypeId { get; private set; }
     public ProductType Type { get; private set; } = default!;
 
+    // Needed by EF Core to create instances when reading from the database.
     private Product() { }
 
     private Product(string name, string description, string pictureUrl,
@@ -30,6 +35,9 @@ public class Product : BaseEntity<Guid>
         ChangeType(typeId);
     }
 
+    /// <summary>
+    /// The only public way to create a product, so validation always runs.
+    /// </summary>
     public static Product Create(string name, string description, string pictureUrl,
         decimal price, Guid brandId, Guid typeId)
             => new(name, description, pictureUrl, price, brandId, typeId);

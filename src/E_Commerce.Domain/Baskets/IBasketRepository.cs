@@ -1,5 +1,9 @@
 ﻿namespace E_Commerce.Domain.Baskets;
 
+/// <summary>
+/// Basket storage. It is an interface in Domain so the storage (Redis today) can change
+/// without touching the service. A basket is one document with an expiry, not rows in SQL.
+/// </summary>
 public interface IBasketRepository
 {
     /// <summary>The basket, or <c>null</c> if it does not exist or has expired.</summary>

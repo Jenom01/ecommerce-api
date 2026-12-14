@@ -5,6 +5,9 @@ using E_Commerce.Application.Common.Results;
 
 namespace E_Commerce.API.Endpoints.Baskets;
 
+/// <summary>
+/// Basket routes. They are not output cached: a basket belongs to one customer and changes often.
+/// </summary>
 internal sealed class BasketEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)

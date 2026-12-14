@@ -8,9 +8,14 @@ using E_Commerce.Domain.Entities;
 
 namespace E_Commerce.Application.Products;
 
+/// <summary>
+/// Product use cases. It validates input, builds a specification and asks the repository to run it.
+/// It never touches <c>DbContext</c>, so it stays independent of EF Core and easy to test.
+/// </summary>
 internal sealed class ProductService(IUnitOfWork unitOfWork, PictureUrlSettings pictureUrl)
     : IProductService
 {
+    // Upper limit so a client cannot request the whole catalog in one call.
     private const int MaxPageSize = 10;
 
     public async Task<Result<PagedResult<ProductDto>>> GetAllAsync(ProductQuery query, CancellationToken ct = default)
@@ -33,6 +38,7 @@ internal sealed class ProductService(IUnitOfWork unitOfWork, PictureUrlSettings 
 
         var page = await unitOfWork.GetRepository<Product, Guid>().GetPagedAsync(spec, ct);
 
+        // An empty page 1 is a valid empty list; an empty later page means the client went past the end.
         if (page.Items.Count == 0 && query.PageNumber > 1)
             return PagingErrors.PageOutOfRange;
 

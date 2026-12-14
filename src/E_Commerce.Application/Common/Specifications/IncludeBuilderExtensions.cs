@@ -2,6 +2,9 @@
 
 namespace E_Commerce.Application.Common.Specifications;
 
+/// <summary>
+/// Adds <c>ThenInclude</c> in the style of EF Core, but produces string paths, so Domain needs no EF reference.
+/// </summary>
 internal static class IncludeBuilderExtensions
 {
     // After a reference navigation:  AddInclude(o => o.Customer).ThenInclude(c => c.Address)
@@ -15,6 +18,9 @@ internal static class IncludeBuilderExtensions
             => new IncludeBuilder<TNext>(source.Node.Child(IncludePathResolver.Resolve(next)));
 }
 
+/// <summary>
+/// Turns an expression such as <c>p => p.Brand.Name</c> into the string "Brand.Name".
+/// </summary>
 internal static class IncludePathResolver
 {
     // p => p.Brand           -> "Brand"

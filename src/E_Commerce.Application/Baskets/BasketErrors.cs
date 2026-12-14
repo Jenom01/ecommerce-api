@@ -2,6 +2,9 @@
 
 namespace E_Commerce.Application.Baskets;
 
+/// <summary>
+/// Errors for basket operations. Some are methods because the message contains a value.
+/// </summary>
 internal static class BasketErrors
 {
     public static readonly Error ItemsRequired =

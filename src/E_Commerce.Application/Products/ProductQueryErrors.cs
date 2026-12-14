@@ -2,6 +2,9 @@
 
 namespace E_Commerce.Application.Products;
 
+/// <summary>
+/// Errors and validation for the product list filters. Static: it needs no state.
+/// </summary>
 internal static class ProductQueryErrors
 {
     public const int MaxSearchLength = 100;

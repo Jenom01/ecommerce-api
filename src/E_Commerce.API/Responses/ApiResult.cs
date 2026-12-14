@@ -40,6 +40,10 @@ internal static class ResultExtensions
         };
 }
 
+/// <summary>
+/// An <c>IResult</c>: it writes itself to the response, so endpoints just return it.
+/// This is where an application <c>Result</c> becomes a status code and the standard JSON body.
+/// </summary>
 internal sealed class ApiResult<T>(Result<T> result, string? message,
     PaginationMeta? pagination = null) : IResult where T : notnull
 {
@@ -64,6 +68,7 @@ internal sealed class ApiResult<T>(Result<T> result, string? message,
     private static ApiResponse<T> Succeed(T value, ApiMeta meta, string? message)
         => new SuccessResponse<T>(value, meta, message);
 
+    // The only place that maps ErrorType to an HTTP status code.
     private static ApiResponse<T> Fail(Error error, ApiMeta meta)
         => new ErrorResponse(new ApiError(error.Code, error.Description), meta, error.Description)
         {

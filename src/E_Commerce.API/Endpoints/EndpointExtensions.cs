@@ -3,6 +3,9 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace E_Commerce.API.Endpoints;
 
+/// <summary>
+/// Finds and maps endpoint classes, so adding a feature never means editing Program.cs.
+/// </summary>
 internal static class EndpointExtensions
 {
     /// <summary>Registers every <see cref="IEndpoint"/> in this assembly.</summary>

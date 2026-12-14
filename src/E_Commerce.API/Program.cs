@@ -27,6 +27,7 @@ builder.Services
         options.SubstituteApiVersionInUrl = true;
     });
 
+// Endpoints, Swagger and the layers' services.
 builder.Services.AddEndpoints();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
@@ -34,6 +35,7 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddApplication(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
 
+// Output cache store: memory by default; Redis when configured, so several servers can share cached responses.
 if (string.Equals(builder.Configuration["Caching:OutputCacheStore"], "Redis",
     StringComparison.OrdinalIgnoreCase))
 {
@@ -46,6 +48,8 @@ if (string.Equals(builder.Configuration["Caching:OutputCacheStore"], "Redis",
 
 builder.Services.AddOutputCache(options =>
 {
+    // Policy for catalog reads. It varies by every parameter that changes the response (a missing one would return the wrong page),
+    // and by nothing else, so random query keys cannot fill the cache. Searches are skipped: free text makes too many distinct keys.
     options.AddPolicy("Catalog", policy => policy
         .With(context => !context.HttpContext.Request.Query.ContainsKey("search"))
         .Expire(TimeSpan.FromSeconds(60))
@@ -59,8 +63,10 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
 var app = builder.Build();
 
+// First in the pipeline, so it wraps everything after it and turns unexpected exceptions into the standard 500.
 app.UseExceptionHandler();
 
+// Gives empty 4xx replies (no route, wrong method) the same JSON envelope as every other error.
 app.UseStatusCodePages(async context =>
 {
     var response = context.HttpContext.Response;
@@ -90,6 +96,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+// After routing and before the endpoints, so cached responses skip the handler.
 app.UseOutputCache();
 app.MapEndpoints();
 

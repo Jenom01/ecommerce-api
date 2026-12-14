@@ -4,6 +4,10 @@ using System.Linq.Expressions;
 
 namespace E_Commerce.Application.Products.Projections;
 
+/// <summary>
+/// The one place that turns a <c>Product</c> into a <c>ProductDto</c>.
+/// It is an expression, not a method, so EF Core translates it into SQL and reads only these columns.
+/// </summary>
 internal static class ProductProjections
 {
     public static Expression<Func<Product, ProductDto>> ToDto(string pictureBaseUrl)

@@ -5,6 +5,10 @@ using E_Commerce.Domain.Entities;
 
 namespace E_Commerce.Application.Products;
 
+/// <summary>
+/// The database version of <see cref="IProductLookup"/>. It is the "inner" part that
+/// <see cref="CachedProductLookup"/> wraps, so it does nothing but read.
+/// </summary>
 internal sealed class ProductLookup(IUnitOfWork unitOfWork, PictureUrlSettings pictureUrl)
     : IProductLookup
 {

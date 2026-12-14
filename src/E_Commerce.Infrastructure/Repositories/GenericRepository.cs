@@ -5,6 +5,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace E_Commerce.Infrastructure.Repositories;
 
+/// <summary>
+/// The EF Core implementation of the generic repository. It does not build queries itself;
+/// it asks <see cref="SpecificationEvaluator"/> to turn a specification into a query and runs it.
+/// Internal: callers only know <c>IGenericRepository</c>.
+/// </summary>
 internal sealed class GenericRepository<TEntity, TKey>(StoreDbContext dbContext)
     : IGenericRepository<TEntity, TKey> where TEntity : BaseEntity<TKey>
 {
@@ -17,6 +22,7 @@ internal sealed class GenericRepository<TEntity, TKey>(StoreDbContext dbContext)
         ISpecification<TEntity, TKey, TResult> spec, CancellationToken ct = default)
             => SpecificationEvaluator.ApplyProjected(_dbSet, spec).FirstOrDefaultAsync(ct);
 
+    // AsNoTracking: read-only results need no change tracking, which is faster.
     public async Task<IReadOnlyList<TEntity>> GetAllAsync(CancellationToken ct = default)
         => await _dbSet.AsNoTracking().ToListAsync(ct);
 
@@ -44,6 +50,8 @@ internal sealed class GenericRepository<TEntity, TKey>(StoreDbContext dbContext)
     public void Delete(TEntity entity)
         => _dbSet.Remove(entity);
 
+    // Items and count use the same criteria, so TotalCount describes the filtered list. They run one after another
+    // because one DbContext cannot run two queries at the same time.
     private async Task<PagedResult<TItem>> ToPagedResultAsync<TItem>(
         ISpecification<TEntity, TKey> spec, IQueryable<TItem> itemsQuery, CancellationToken ct)
     {

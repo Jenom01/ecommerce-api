@@ -3,6 +3,7 @@ using E_Commerce.Infrastructure.Caching;
 using E_Commerce.Infrastructure.Data;
 using E_Commerce.Infrastructure.Data.Interceptors;
 using E_Commerce.Infrastructure.Data.Seed;
+using E_Commerce.Infrastructure.Identity;
 using E_Commerce.Infrastructure.Redis;
 using E_Commerce.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -28,6 +29,8 @@ public static class DependencyInjection
 
         services.AddRedis(configuration);
         services.AddCaching();
+
+        services.AddIdentityModule(configuration);
 
         return services;
     }

@@ -1,5 +1,6 @@
 ﻿using E_Commerce.Infrastructure.Data;
 using E_Commerce.Infrastructure.Data.Seed;
+using E_Commerce.Infrastructure.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -14,6 +15,7 @@ public static class DatabaseInitializer
         await using var scope = services.CreateAsyncScope();
 
         await scope.ServiceProvider.GetRequiredService<StoreDbContext>().Database.MigrateAsync(ct);
+        await scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>().Database.MigrateAsync(ct);
         await scope.ServiceProvider.GetRequiredService<IDataSeeder>().SeedAsync(ct);
     }
 }

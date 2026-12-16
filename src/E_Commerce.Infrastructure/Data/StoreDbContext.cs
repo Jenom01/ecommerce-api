@@ -1,5 +1,6 @@
 ﻿using E_Commerce.Domain.Common;
 using E_Commerce.Domain.Entities;
+using E_Commerce.Infrastructure.Data.Configurations;
 using Microsoft.EntityFrameworkCore;
 using System.Linq.Expressions;
 
@@ -13,7 +14,8 @@ public class StoreDbContext(DbContextOptions<StoreDbContext> options) : DbContex
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.ApplyConfigurationsFromAssembly(typeof(StoreDbContext).Assembly);
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(StoreDbContext).Assembly,
+            type => type.Namespace == typeof(ProductConfiguration).Namespace);
 
         ApplySoftDeleteFilters(modelBuilder);
     }

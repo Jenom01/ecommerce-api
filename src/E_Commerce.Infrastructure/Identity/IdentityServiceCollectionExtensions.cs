@@ -39,6 +39,9 @@ internal static class IdentityServiceCollectionExtensions
         services.AddSingleton(JwtSettings.FromConfiguration(configuration));
         services.AddSingleton<ITokenGenerator, JwtTokenGenerator>();
 
+        services.AddScoped<IIdentityService, IdentityService>();
+        services.AddScoped<IdentitySeeder>();
+
         return services;
     }
 }

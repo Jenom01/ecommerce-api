@@ -52,11 +52,15 @@ public interface IIdentityService
     Task DeleteAddressAsync(Guid userId, Guid addressId, Guid? newDefaultId, CancellationToken ct = default);
 }
 
-/// <summary>The outcome of a registration: the new user, or the reasons it failed.</summary>
-public sealed record RegistrationResult(UserAccount? User, IReadOnlyList<IdentityFailure> Failures)
-{
-    public bool Succeeded => User is not null;
-}
+/// <summary>
+/// Why a registration failed. A wrapper, because a union case must be its own type.
+/// </summary>
+public sealed record RegistrationFailure(IReadOnlyList<IdentityFailure> Failures);
+
+/// <summary>
+/// Either the new <see cref="UserAccount"/> or a <see cref="RegistrationFailure"/>.
+/// </summary>
+public union RegistrationResult(UserAccount, RegistrationFailure);
 
 /// <summary>
 /// One reason a registration failed, such as <c>DuplicateEmail</c> or <c>PasswordTooShort</c>.

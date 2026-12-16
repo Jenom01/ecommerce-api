@@ -16,7 +16,7 @@ partial class AppIdentityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216121205_AddUserAddresses";
+    public override string LastMigrationId => "20261216180510_SeedIdentityRoles";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -174,6 +174,29 @@ partial class AppIdentityDbContextModelSnapshot : ModelSnapshot
                     .HasFilter("[NormalizedName] IS NOT NULL");
 
                 b.ToTable("AspNetRoles", "identity");
+
+                b.HasData(
+                    new
+                    {
+                        Id = new Guid("fad34b57-f237-48f0-81ef-c6afb6f96cb8"),
+                        ConcurrencyStamp = "fad34b57-f237-48f0-81ef-c6afb6f96cb8",
+                        Name = "SuperAdmin",
+                        NormalizedName = "SUPERADMIN"
+                    },
+                    new
+                    {
+                        Id = new Guid("6f1c3a52-8d44-4b6e-9a57-2c1d0e7b9a10"),
+                        ConcurrencyStamp = "6f1c3a52-8d44-4b6e-9a57-2c1d0e7b9a10",
+                        Name = "Admin",
+                        NormalizedName = "ADMIN"
+                    },
+                    new
+                    {
+                        Id = new Guid("b3d7e8a4-5c21-4f90-8e36-71a9c4d2f0b5"),
+                        ConcurrencyStamp = "b3d7e8a4-5c21-4f90-8e36-71a9c4d2f0b5",
+                        Name = "Customer",
+                        NormalizedName = "CUSTOMER"
+                    });
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>

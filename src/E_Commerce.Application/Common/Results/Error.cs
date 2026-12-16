@@ -3,7 +3,7 @@
 /// <summary>
 /// The kind of failure. The API turns it into a status code: Validation is 400, NotFound is 404, Conflict is 409.
 /// </summary>
-public enum ErrorType { Failure, Validation, NotFound, Conflict }
+public enum ErrorType { Failure, Validation, NotFound, Conflict, Unauthorized }
 
 /// <summary>
 /// An expected failure. <c>Code</c> is stable and for clients, <c>Description</c> is for people.

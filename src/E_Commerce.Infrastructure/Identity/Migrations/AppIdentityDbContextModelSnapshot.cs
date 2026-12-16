@@ -16,7 +16,7 @@ partial class AppIdentityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216111243_InitialIdentity";
+    public override string LastMigrationId => "20261216121205_AddUserAddresses";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,55 @@ partial class AppIdentityDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+        modelBuilder.Entity("E_Commerce.Domain.Identity.UserAddress", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("City")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.Property<string>("Country")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("FirstName")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.Property<bool>("IsDefault")
+                    .HasColumnType("bit");
+
+                b.Property<string>("LastName")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.Property<string>("Street")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex(new[] { "UserId" }, "IX_UserAddresses_UserId_Default")
+                    .IsUnique()
+                    .HasFilter("[IsDefault] = 1");
+
+                b.ToTable("UserAddresses", "identity");
+            });
 
         modelBuilder.Entity("E_Commerce.Infrastructure.Identity.AppUser", b =>
             {
@@ -228,6 +277,15 @@ partial class AppIdentityDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("UserId", "LoginProvider", "Name");
 
                 b.ToTable("AspNetUserTokens", "identity");
+            });
+
+        modelBuilder.Entity("E_Commerce.Domain.Identity.UserAddress", b =>
+            {
+                b.HasOne("E_Commerce.Infrastructure.Identity.AppUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>

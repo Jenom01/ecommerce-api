@@ -1,4 +1,5 @@
-﻿using E_Commerce.Infrastructure.Identity.Configurations;
+﻿using E_Commerce.Domain.Identity;
+using E_Commerce.Infrastructure.Identity.Configurations;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +18,8 @@ public sealed class AppIdentityDbContext(DbContextOptions<AppIdentityDbContext> 
     /// All identity tables go in this schema, so they never mix with the catalog tables in <c>dbo</c>.
     /// </summary>
     public const string Schema = "identity";
+
+    public DbSet<UserAddress> UserAddresses => Set<UserAddress>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

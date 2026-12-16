@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Identity;
+﻿using E_Commerce.Domain.Identity;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,6 +35,9 @@ internal static class IdentityServiceCollectionExtensions
         })
             .AddRoles<IdentityRole<Guid>>()
             .AddEntityFrameworkStores<AppIdentityDbContext>();
+
+        services.AddSingleton(JwtSettings.FromConfiguration(configuration));
+        services.AddSingleton<ITokenGenerator, JwtTokenGenerator>();
 
         return services;
     }

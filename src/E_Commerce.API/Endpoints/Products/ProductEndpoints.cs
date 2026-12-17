@@ -12,11 +12,10 @@ internal sealed class ProductEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("products").WithTags("products");
+        var group = app.MapGroup("products").WithTags("products").CacheOutput("Catalog");
 
         // CacheOutput("Catalog") stores the finished response for 60 seconds. Responses are public catalog data, so sharing them is safe.
         group.MapGet("", GetProducts)
-            .CacheOutput("Catalog")
             .WithSummary("Retrieves a page of products. " +
                 "Filter with brandId, typeId, search, minPrice and maxPrice. " +
                 "Sort with sort=nameAsc, nameDesc, priceAsc, priceDesc.")
@@ -25,20 +24,17 @@ internal sealed class ProductEndpoints : IEndpoint
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
 
         group.MapGet("{id:guid}", GetProduct)
-            .CacheOutput("Catalog")
             .WithSummary("Retrieves a product by its ID.")
             .Produces<SuccessResponse<ProductDto>>()
             .Produces<ErrorResponse>(StatusCodes.Status404NotFound)
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
 
         group.MapGet("brands", GetBrands)
-            .CacheOutput("Catalog")
             .WithSummary("Retrieves all product brands.")
             .Produces<SuccessResponse<IReadOnlyList<ProductBrandDto>>>()
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
 
         group.MapGet("types", GetTypes)
-            .CacheOutput("Catalog")
             .WithSummary("Retrieves all product types.")
             .Produces<SuccessResponse<IReadOnlyList<ProductTypeDto>>>()
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);

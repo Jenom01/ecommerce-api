@@ -16,7 +16,7 @@ partial class AppIdentityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216180510_SeedIdentityRoles";
+    public override string LastMigrationId => "20261217142006_AddAddressNormalizedKey";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -60,6 +60,11 @@ partial class AppIdentityDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(50)
                     .HasColumnType("nvarchar(50)");
 
+                b.Property<string>("NormalizedKey")
+                    .IsRequired()
+                    .HasMaxLength(254)
+                    .HasColumnType("nvarchar(254)");
+
                 b.Property<string>("Street")
                     .IsRequired()
                     .HasMaxLength(50)
@@ -73,6 +78,9 @@ partial class AppIdentityDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex(new[] { "UserId" }, "IX_UserAddresses_UserId_Default")
                     .IsUnique()
                     .HasFilter("[IsDefault] = 1");
+
+                b.HasIndex(new[] { "UserId", "NormalizedKey" }, "IX_UserAddresses_UserId_NormalizedKey")
+                    .IsUnique();
 
                 b.ToTable("UserAddresses", "identity");
             });

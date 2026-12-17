@@ -11,6 +11,11 @@ public sealed class UserAddress
     public const int MaxFieldLength = 50;
 
     /// <summary>
+    /// Longest possible key: five fields of at most MaxFieldLength plus four separators.
+    /// </summary>
+    public const int MaxKeyLength = 5 * MaxFieldLength + 4;
+
+    /// <summary>
     /// The most addresses one user may keep. Enforced by AuthService, which owns the rule.
     /// </summary>
     public const int MaxPerUser = 10;
@@ -27,6 +32,13 @@ public sealed class UserAddress
     public string Street { get; private set; } = default!;
     public string City { get; private set; } = default!;
     public string Country { get; private set; } = default!;
+
+    /// <summary>
+    /// The address in a normalized form: each field trimmed, repeated spaces collapsed and upper-cased,
+    /// then joined. Two addresses of one user with the same key are the same address. It is stored so the
+    /// database can refuse duplicates with a unique index.
+    /// </summary>
+    public string NormalizedKey { get; private set; } = default!;
 
     /// <summary>
     /// True for the address checkout pre-selects. A user has at most one.
@@ -65,11 +77,23 @@ public sealed class UserAddress
         Street = Clean(street, nameof(street));
         City = Clean(city, nameof(city));
         Country = Clean(country, nameof(country));
+        NormalizedKey = BuildKey(FirstName, LastName, Street, City, Country);
     }
 
     public void MakeDefault() => IsDefault = true;
 
     public void ClearDefault() => IsDefault = false;
+
+    /// <summary>
+    /// Builds the duplicate-detection key. Public and static so AuthService can compare a request with the
+    /// saved addresses using exactly the rule the entity uses.
+    /// </summary>
+    public static string BuildKey(string firstName, string lastName, string street, string city, string country)
+        => string.Join('\u001F', new[] { firstName, lastName, street, city, country }.Select(Normalize));
+
+    // Splitting on whitespace drops the ends and collapses runs of spaces in one step.
+    private static string Normalize(string value)
+        => string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
 
     private static string Clean(string value, string name)
     {

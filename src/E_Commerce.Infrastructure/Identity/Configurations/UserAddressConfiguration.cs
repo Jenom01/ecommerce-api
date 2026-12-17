@@ -25,6 +25,9 @@ internal sealed class UserAddressConfiguration : IEntityTypeConfiguration<UserAd
         builder.Property(a => a.Country)
             .HasMaxLength(UserAddress.MaxFieldLength);
 
+        builder.Property(a => a.NormalizedKey)
+            .HasMaxLength(UserAddress.MaxKeyLength);
+
         // Many addresses per user. There is no collection on AppUser: addresses are always
         // loaded through IIdentityService, so a navigation property would only invite lazy mistakes.
         // Cascade: deleting the account deletes its addresses.
@@ -39,5 +42,10 @@ internal sealed class UserAddressConfiguration : IEntityTypeConfiguration<UserAd
         builder.HasIndex(a => a.UserId, "IX_UserAddresses_UserId_Default")
                .IsUnique()
                .HasFilter("[IsDefault] = 1");
+
+        // One user cannot hold the same normalized address twice. The service checks first and returns a
+        // friendly 409; this index is the guarantee when two requests arrive at the same moment.
+        builder.HasIndex(a => new { a.UserId, a.NormalizedKey }, "IX_UserAddresses_UserId_NormalizedKey")
+               .IsUnique();
     }
 }

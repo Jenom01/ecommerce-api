@@ -1,4 +1,5 @@
 ﻿using E_Commerce.API.Authentication;
+using E_Commerce.API.Filters;
 using E_Commerce.API.Responses;
 using E_Commerce.Application.Identity;
 using E_Commerce.Application.Identity.Dtos;
@@ -14,9 +15,10 @@ internal sealed class AuthEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("auth").WithTags("auth");
+        var group = app.MapGroup("auth").WithTags("auth").NoStore();
 
         group.MapPost("register", Register)
+            .WithValidation<RegisterRequest>()
             .WithSummary("Creates an account and returns a token.")
             .Produces<SuccessResponse<AuthResponse>>()
             .Produces<ErrorResponse>(StatusCodes.Status400BadRequest)
@@ -24,6 +26,7 @@ internal sealed class AuthEndpoints : IEndpoint
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
 
         group.MapPost("login", Login)
+            .WithValidation<LoginRequest>()
             .WithSummary("Checks the email and password and returns a token.")
             .Produces<SuccessResponse<AuthResponse>>()
             .Produces<ErrorResponse>(StatusCodes.Status400BadRequest)
@@ -53,6 +56,7 @@ internal sealed class AuthEndpoints : IEndpoint
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
 
         secured.MapPost("addresses", CreateAddress)
+            .WithValidation<AddressRequest>()
             .WithSummary("Adds an address. The first one is always the default; at most 10.")
             .Produces<SuccessResponse<AddressDto>>()
             .Produces<ErrorResponse>(StatusCodes.Status400BadRequest)
@@ -67,6 +71,7 @@ internal sealed class AuthEndpoints : IEndpoint
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
 
         secured.MapPut("addresses/{id:guid}", UpdateAddress)
+            .WithValidation<AddressRequest>()
             .WithSummary("Replaces an address. With isDefault: true it becomes the default.")
             .Produces<SuccessResponse<AddressDto>>()
             .Produces<ErrorResponse>(StatusCodes.Status400BadRequest)

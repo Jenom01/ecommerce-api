@@ -9,11 +9,14 @@ namespace E_Commerce.Infrastructure.Identity;
 /// All use of <c>UserManager</c> is here, so the rest of the solution never depends on it.
 /// Scoped, like the context it uses.
 /// </summary>
-internal class IdentityService(UserManager<AppUser> userManager, AppIdentityDbContext dbContext)
+internal sealed class IdentityService(UserManager<AppUser> userManager, AppIdentityDbContext dbContext)
     : IIdentityService
 {
     public async Task<bool> EmailExistsAsync(string email, CancellationToken ct = default)
         => await userManager.FindByEmailAsync(email) is not null;
+
+    public Task<bool> UserExistsAsync(Guid id, CancellationToken ct = default)
+        => userManager.Users.AnyAsync(u => u.Id == id, ct);
 
     public async Task<UserAccount?> FindByEmailAsync(string email, CancellationToken ct = default)
     {

@@ -71,7 +71,7 @@ internal sealed class AuthService(IIdentityService identity, ITokenGenerator tok
         // The entity throws on invalid input, so check first and return an error instead.
         if (!IsValid(request)) return AuthErrors.InvalidAddress;
 
-        if (await identity.FindByIdAsync(userId, ct) is null) return AuthErrors.UserNotFound;
+        if (!await identity.UserExistsAsync(userId, ct)) return AuthErrors.UserNotFound;
 
         var existing = await identity.GetAddressesAsync(userId, ct);
 

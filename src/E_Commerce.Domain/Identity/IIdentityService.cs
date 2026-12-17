@@ -11,6 +11,8 @@ public interface IIdentityService
 {
     Task<bool> EmailExistsAsync(string email, CancellationToken ct = default);
 
+    Task<bool> UserExistsAsync(Guid id, CancellationToken ct = default);
+
     Task<UserAccount?> FindByEmailAsync(string email, CancellationToken ct = default);
 
     Task<UserAccount?> FindByIdAsync(Guid id, CancellationToken ct = default);

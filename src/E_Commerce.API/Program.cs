@@ -1,10 +1,12 @@
 using Asp.Versioning;
+using E_Commerce.API.Authentication;
 using E_Commerce.API.Endpoints;
 using E_Commerce.API.ExceptionHandling;
 using E_Commerce.API.Responses;
 using E_Commerce.Application;
 using E_Commerce.Application.Common.Caching;
 using E_Commerce.Infrastructure;
+using Microsoft.OpenApi;
 using System.Diagnostics;
 using System.Text.Json.Serialization;
 
@@ -30,10 +32,26 @@ builder.Services
 // Endpoints, Swagger and the layers' services.
 builder.Services.AddEndpoints();
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        Description = "Paste the token from /auth/login. Do not type the word Bearer."
+    });
+
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecuritySchemeReference("Bearer", document)] = []
+    });
+});
 
 builder.Services.AddApplication(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
+
+builder.Services.AddJwtAuthentication(builder.Configuration);
 
 // Output cache store: memory by default; Redis when configured, so several servers can share cached responses.
 if (string.Equals(builder.Configuration["Caching:OutputCacheStore"], "Redis",
@@ -74,6 +92,8 @@ app.UseStatusCodePages(async context =>
 
     var (code, text) = response.StatusCode switch
     {
+        StatusCodes.Status401Unauthorized => ("Auth.Unauthorized", "You must log in to access this resource."),
+        StatusCodes.Status403Forbidden => ("Auth.Forbidden", "You do not have permission to access this resource."),
         StatusCodes.Status404NotFound => ("Request.NotFound", "The requested resource was not found."),
         StatusCodes.Status405MethodNotAllowed => ("Request.MethodNotAllowed", "The method is not allowed for this route."),
         _ => ("Request.Failed", "The request could not be completed.")
@@ -96,7 +116,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
-// After routing and before the endpoints, so cached responses skip the handler.
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseOutputCache();
 app.MapEndpoints();
 

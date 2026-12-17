@@ -35,6 +35,13 @@ public interface IIdentityService
     Task<UserAddress?> GetAddressAsync(Guid userId, Guid addressId, CancellationToken ct = default);
 
     /// <summary>
+    /// True if this user already has another address with this normalized key. Used when an address is
+    /// edited, so it is not compared with itself.
+    /// </summary>
+    Task<bool> AddressKeyExistsAsync(Guid userId, string normalizedKey, Guid exceptAddressId,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Saves a new address. If it is the default, the previous default is cleared in the same transaction.
     /// </summary>
     Task AddAddressAsync(UserAddress address, CancellationToken ct = default);

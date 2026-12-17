@@ -131,6 +131,38 @@ Content-Type: application/json
 
 { "firstName": "Ahmed", "lastName": "Mostafa", "street": "", "city": "", "country": "Egypt" }
 
+### Same address again, different case and spaces: 409 Address.Duplicate
+POST {{base}}/addresses
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "firstName": "  ahmed ", "lastName": "MOSTAFA", "street": "12   nile st", "city": "cairo", "country": "egypt" }
+
+### Same street, different recipient: 200 (a different address)
+# @name third
+POST {{base}}/addresses
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "firstName": "Amr", "lastName": "Ibn Kulthum", "street": "12 Nile St", "city": "Cairo", "country": "Egypt" }
+
+###
+@thirdId = {{third.response.body.$.data.id}}
+
+### Edit that address so it equals the first one: 409 Address.Duplicate
+PUT {{base}}/addresses/{{thirdId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "firstName": "Ahmed", "lastName": "Mostafa", "street": "12 Nile St", "city": "Cairo", "country": "Egypt" }
+
+### Save the first address unchanged: 200
+PUT {{base}}/addresses/{{firstId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "firstName": "Ahmed", "lastName": "Mostafa", "street": "12 Nile St", "city": "Cairo", "country": "Egypt" }
+
 ### Catalog with a token (see the cache check below)
 GET {{host}}/api/v1/products?pageSize=5
 Authorization: Bearer {{token}}

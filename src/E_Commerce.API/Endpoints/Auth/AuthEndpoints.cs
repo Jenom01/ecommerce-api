@@ -61,6 +61,7 @@ internal sealed class AuthEndpoints : IEndpoint
             .Produces<SuccessResponse<AddressDto>>()
             .Produces<ErrorResponse>(StatusCodes.Status400BadRequest)
             .Produces<ErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ErrorResponse>(StatusCodes.Status409Conflict)
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
 
         secured.MapDelete("addresses/{id:guid}", DeleteAddress)
@@ -77,6 +78,7 @@ internal sealed class AuthEndpoints : IEndpoint
             .Produces<ErrorResponse>(StatusCodes.Status400BadRequest)
             .Produces<ErrorResponse>(StatusCodes.Status401Unauthorized)
             .Produces<ErrorResponse>(StatusCodes.Status404NotFound)
+            .Produces<ErrorResponse>(StatusCodes.Status409Conflict)
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
     }
 

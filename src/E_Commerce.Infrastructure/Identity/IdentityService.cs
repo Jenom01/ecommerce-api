@@ -89,6 +89,12 @@ internal class IdentityService(UserManager<AppUser> userManager, AppIdentityDbCo
     public Task<UserAddress?> GetAddressAsync(Guid userId, Guid addressId, CancellationToken ct = default)
         => dbContext.UserAddresses.FirstOrDefaultAsync(a => a.Id == addressId && a.UserId == userId, ct);
 
+    public Task<bool> AddressKeyExistsAsync(Guid userId, string normalizedKey, Guid exceptAddressId,
+        CancellationToken ct = default)
+            => dbContext.UserAddresses.AnyAsync(a => a.UserId == userId &&
+                                                     a.NormalizedKey == normalizedKey &&
+                                                     a.Id != exceptAddressId, ct);
+
     // Each write below that touches the default runs in one transaction. The old default is cleared
     // and saved FIRST, then the new one is set: the filtered unique index never sees two
     // defaults at the same moment, and a failure half-way rolls everything back.

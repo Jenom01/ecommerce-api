@@ -28,6 +28,9 @@ internal static class AuthErrors
     public static readonly Error AddressNotFound =
         new("Address.NotFound", "Address not found.", ErrorType.NotFound);
 
+    public static readonly Error AddressDuplicate =
+        new("Address.Duplicate", "This address is already saved.", ErrorType.Conflict);
+
     public static readonly Error AddressLimitReached =
         new("Address.LimitReached",
             $"You can save at most {UserAddress.MaxPerUser} addresses. Delete one first.",

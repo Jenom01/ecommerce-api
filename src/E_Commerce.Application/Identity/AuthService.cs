@@ -74,6 +74,12 @@ internal sealed class AuthService(IIdentityService identity, ITokenGenerator tok
         if (await identity.FindByIdAsync(userId, ct) is null) return AuthErrors.UserNotFound;
 
         var existing = await identity.GetAddressesAsync(userId, ct);
+
+        var key = UserAddress.BuildKey(request.FirstName, request.LastName, request.Street,
+            request.City, request.Country);
+
+        if (existing.Any(a => a.NormalizedKey == key)) return AuthErrors.AddressDuplicate;
+
         if (existing.Count >= UserAddress.MaxPerUser) return AuthErrors.AddressLimitReached;
 
         // The first address is always the default, so a user with addresses always has one.
@@ -95,6 +101,12 @@ internal sealed class AuthService(IIdentityService identity, ITokenGenerator tok
         // so the API does not reveal that the id exists.
         var address = await identity.GetAddressAsync(userId, addressId, ct);
         if (address is null) return AuthErrors.AddressNotFound;
+
+        var key = UserAddress.BuildKey(request.FirstName, request.LastName, request.Street,
+            request.City, request.Country);
+
+        if (key != address.NormalizedKey && await identity.AddressKeyExistsAsync(userId, key, addressId, ct))
+            return AuthErrors.AddressDuplicate;
 
         address.Update(request.FirstName, request.LastName, request.Street, request.City, request.Country);
 

@@ -1,8 +1,8 @@
 # E-Commerce API
  
-Ahmed Mostafa Matar · Dec 12, 2026
+Ahmed Mostafa Matar · Dec 17, 2026
  
-A clothing store API built with ASP.NET Core, Entity Framework Core, Redis and Clean Architecture. This document explains every pattern and setting in it: what it is, what problem it solves, and where it lives.
+A clothing store API built with ASP.NET Core, Entity Framework Core, Redis, ASP.NET Core Identity with JWT, and Clean Architecture. This document explains every pattern and setting in it: what it is, what problem it solves, and where it lives.
  
 ## 1. The big picture
  
@@ -52,8 +52,8 @@ Application also uses one small package, `Microsoft.Extensions.Caching.Abstracti
  
 | Lifetime | New instance | Used for |
 | --- | --- | --- |
-| Singleton | Once for the whole app | `TimeProvider`, `PictureUrlSettings`, `BasketSettings`, `IConnectionMultiplexer`, `RedisBasketRepository`, `HybridCache` |
-| Scoped | Once per HTTP request | `StoreDbContext`, `UnitOfWork`, `ProductService`, `BasketService`, `CachedProductLookup`, the interceptor |
+| Singleton | Once for the whole app | `TimeProvider`, `PictureUrlSettings`, `BasketSettings`, `IConnectionMultiplexer`, `RedisBasketRepository`, `HybridCache`, `JwtSettings`, `JwtTokenGenerator` |
+| Scoped | Once per HTTP request | `StoreDbContext`, `UnitOfWork`, `ProductService`, `BasketService`, `CachedProductLookup`, the interceptor, `AppIdentityDbContext`, `IdentityService`, `AuthService` |
 | Transient | Every time requested | Endpoint classes, which hold no state |
  
 A longer-lived service must never depend on a shorter-lived one. A singleton holding a scoped `DbContext` would reuse one context across requests and break.
@@ -81,12 +81,12 @@ Directory.Build.props
 Directory.Packages.props
 docker-compose.yml
 src/
-  E_Commerce.Domain/          Baskets, Common, Contracts, Entities
+  E_Commerce.Domain/          Baskets, Common, Contracts, Entities, Identity
   E_Commerce.Application/     Common/Caching, Common/Pagination, Results, Specifications,
-                              Baskets/Dtos, Products/Dtos, Projections, Specifications
+                              Baskets/Dtos, Identity/Dtos, Products/Dtos, Projections, Specifications
   E_Commerce.Infrastructure/  Caching, Data/Configurations, Interceptors, Migrations,
-                              Seed, Redis, Repositories
-  E_Commerce.API/             Endpoints, ExceptionHandling, Responses
+                              Seed, Identity (Configurations, Migrations), Redis, Repositories
+  E_Commerce.API/             Authentication, Endpoints, ExceptionHandling, Filters, Responses
 tests/
 ```
  
@@ -162,6 +162,16 @@ Each item keeps the name, picture and price as they were when it was added, so o
  
 **`IBasketRepository`** (`GetAsync`, `SaveAsync` with a time to live, `DeleteAsync`) is a separate contract and not part of `IUnitOfWork`. The unit of work commits one SQL transaction, and Redis cannot join it, so putting baskets there would suggest a guarantee that does not exist.
  
+### Identity
+ 
+The accounts follow the same rule as everything else: Domain says what it needs, Infrastructure answers with a library. `Domain/Identity` holds plain types and no ASP.NET Core Identity reference.
+ 
+- **`UserAddress`** is one of a user's saved addresses (first and last name, street, city, country, at most 50 characters each). A user can keep up to `MaxPerUser` (10), and exactly one is the default (`IsDefault`); `CreatedAt` picks the successor when the default is deleted. It has private setters and `Create` / `Update` / `MakeDefault` / `ClearDefault` methods that validate, like `Product`. It is not a `BaseEntity`: soft delete and audit dates belong to the catalog context, and an address is personal data that should really be deleted with its user. It stores only a `UserId`, so Domain does not depend on the Identity user type.
+- **`UserAccount`** is the user as the rest of the solution sees them (id, email, display name, phone, roles), with no password hash. **`NewUser`** and **`AccessToken`** are the other two small records that cross the boundary.
+- **`IIdentityService`** is the port: find a user, register, check a password, and read, add, update and delete addresses. Roles are not separate calls: they come inside `UserAccount.Roles`. Expected outcomes are values (`RegistrationResult` is a union of a `UserAccount` or a `RegistrationFailure`, so the compiler makes `AuthService` handle both; `PasswordCheck` stays an enum because its outcomes carry no data), not exceptions.
+- **`ITokenGenerator`** creates the access token. Application does not know it is a JWT.
+- **`AuthClaims`** and **`Roles`** are constants for the claim names (`sub`, `email`, `name`, `role`) and the role names (`SuperAdmin`, `Admin`, `Customer`). The code that writes the token and the code that reads it share them, so a typo cannot make them disagree.
+ 
 ## 3. Infrastructure layer
  
 Infrastructure is where the outside world lives: the database, files, later email and payments. It implements the Domain contracts using EF Core and SQL Server. Its classes are `internal sealed`, so the rest of the solution can only reach them through interfaces. It references only Domain.
@@ -225,6 +235,19 @@ Redis is an in-memory key-value store with built-in expiry. It fits a basket bec
 - **`WaitAsync(ct)`.** Redis commands take no `CancellationToken`, so the caller stops waiting when the client disconnects. The command still finishes in Redis, which is harmless here.
 - **`AddCaching`** registers the second Redis user, the L2 of HybridCache (section 6): `AddStackExchangeRedisCache` on the same multiplexer, with `InstanceName = "ecommerce:"` so its keys stay apart from baskets, and `AddHybridCache` with a 64 KB payload limit.
  
+### The identity context
+ 
+Users and roles have their own `AppIdentityDbContext` in the same database. They change for different reasons than the catalog, are migrated on their own, and could move to another database later without touching products.
+ 
+- **Guid keys.** `AppUser : IdentityUser<Guid>` and `IdentityRole<Guid>`, like every other id here. `AppUser` adds a `DisplayName`.
+- **Its own schema and history table.** `HasDefaultSchema("identity")` puts `AspNetUsers`, `AspNetRoles` and the other tables in the `identity` schema, and `MigrationsHistoryTable("__EFMigrationsHistory", "identity")` gives it its own list of applied migrations. Two contexts sharing one history table would each see the other's migrations as unknown.
+- **Separate migration folders.** The identity migrations are in `Identity/Migrations` (`--output-dir`), the catalog ones in `Data/Migrations`. Every `dotnet ef` command now needs `--context`.
+- **`StoreDbContext` applies only its own configurations.** `ApplyConfigurationsFromAssembly` scans a whole assembly, so both contexts pass a namespace filter. Without it the catalog context would add `AppUser` to its model and its next migration would create user tables in `dbo`.
+- **`AddIdentityCore`, not `AddIdentity`.** The full version adds cookie authentication and UI pieces. An API that issues JWTs needs only `UserManager`, the stores and roles. The options: unique email, passwords of at least 8 characters with a digit, a lowercase and an uppercase letter, and lockout for 5 minutes after 5 failed attempts.
+- **`IdentityService`** (`internal`) implements `IIdentityService` with `UserManager`. It counts failed logins and locks the account, and creates a user with the `Customer` role (deleting the user again if the role cannot be assigned). Address changes that touch the default run in one transaction: the old default is cleared and saved first, then the new one is set, so the filtered unique index never sees two defaults. Every address query filters by `UserId`, so one user cannot reach another's address.
+- **`JwtSettings`** reads `Jwt:Issuer`, `Jwt:Audience`, `Jwt:Key` and `Jwt:ExpiryMinutes` and throws at startup if one is missing or the key is shorter than 32 characters, so a mistake stops the app at once. It is a class, not a record, because a record's `ToString` would print the key. **`JwtTokenGenerator`** (a singleton, the signing credentials are built once) signs an HS256 token with `JsonWebTokenHandler`.
+- **Roles come from a migration.** `RoleConfiguration` uses `HasData` with fixed ids, so `SuperAdmin`, `Admin` and `Customer` exist in every environment. The optional `IdentitySeeder` creates a first superAdmin in Development only, from the user secrets `Seed:SuperAdminEmail` and `Seed:SuperAdminPassword`.
+ 
 ### Seeding
  
 `DataSeeder` loads initial data (6 brands, 4 types, 13 products) so the API has something to return.
@@ -245,6 +268,7 @@ Redis is an in-memory key-value store with built-in expiry. It fits a basket bec
 - `AddDbContext<StoreDbContext>((serviceProvider, options) => ...)`: the overload with `serviceProvider` lets it resolve the interceptor from the container. `UseSqlServer(...)` picks the provider and reads `ConnectionStrings:DefaultConnection`.
 - `AddScoped<IUnitOfWork, UnitOfWork>()` and the seeder: an interface mapped to its implementation.
 - `AddRedis(configuration)`: the multiplexer and `IBasketRepository`. `AddCaching()`: the Redis L2 and HybridCache. Both are `internal` extension methods in `Infrastructure/Redis` and `Infrastructure/Caching`.
+- `AddIdentityModule(configuration)`: `AppIdentityDbContext` with its own history table, `AddIdentityCore` with the password and lockout options, `JwtSettings`, `JwtTokenGenerator`, `IdentityService` and `IdentitySeeder`.
  
 In the connection string, `Server=.\SQLEXPRESS` is the local SQL Express instance, `Trusted_Connection=True` uses my Windows login instead of a password, and `TrustServerCertificate=True` skips certificate validation (acceptable on a development machine only).
  
@@ -256,7 +280,7 @@ Application holds the use cases: what the system does, such as "get a product by
  
 **The problem.** A method such as `GetProductById` can fail in expected ways (product not found). Throwing an exception for that is slow, hides the failure from the method signature, and forces callers to guess what to catch. The Result pattern returns the outcome as a value instead.
  
-**`Error`** is a record with a `Code` (stable and machine-readable, like `Product.NotFound`), a `Description` (readable) and an `ErrorType` (`Failure`, `Validation`, `NotFound`, `Conflict`). The type says what kind of problem it is, and the API layer decides what that means in HTTP (404, 400, 409), so Application never mentions status codes. A record gives value equality and a short declaration, and `sealed` prevents inheritance.
+**`Error`** is a record with a `Code` (stable and machine-readable, like `Product.NotFound`), a `Description` (readable) and an `ErrorType` (`Failure`, `Validation`, `NotFound`, `Conflict`, `Unauthorized`). The type says what kind of problem it is, and the API layer decides what that means in HTTP (404, 400, 409, 401), so Application never mentions status codes. A record gives value equality and a short declaration, and `sealed` prevents inheritance.
  
 **`public union Result<T>(T, Error) where T : notnull;`** is a C# 15 union: a value that is exactly one of the listed cases. A method returning `Result<ProductDto>` must give either a `ProductDto` or an `Error`, and the compiler converts either one implicitly, so `return ProductErrors.NotFound;` and `return dto;` both compile. A `switch` over the union is checked for exhaustiveness: forget a case and you get a warning. `where T : notnull` stops `T` from being a nullable type, which would blur "has a value" with "is null". The non-generic `Result(Success, Error)` serves operations with no data to return (deleting a basket), with `Success` as an empty marker type.
  
@@ -333,9 +357,21 @@ It is `internal` with only the interface public, and scoped because it depends o
  
 **`IProductLookup`** (`internal`) finds one product as a `ProductDto`. `ProductLookup` runs the projected `ProductByIdSpecification`, and `CachedProductLookup` wraps it with HybridCache (section 6). `BasketService` only knows the interface, so caching was added without changing it. `CacheTags.Catalog` (in `Common/Caching`) is the one shared tag name.
  
+### Identity
+ 
+`Application/Identity` holds the account use cases and knows nothing about `UserManager` or JWT libraries.
+ 
+- **`IAuthService`** (public) and **`AuthService`** (`internal`): register, login, email exists, current user, and the address book (list, create, update, delete). The address rules live here: the first address is the default, `isDefault: true` promotes an address, deleting the default promotes the newest remaining one, ten at most, and someone else's id is a 404. It depends on the two Domain ports, so it can be tested with fakes and no database.
+- **Decisions live here.** A taken email is a 409, a wrong password is a 401, five wrong passwords give `Auth.LockedOut`, and an unknown email gives the same `Auth.InvalidCredentials` as a wrong password, so the endpoint cannot be used to find out which emails have accounts. The address is checked again here because `UserAddress` throws on bad input and a throw would become a 500.
+- **`AuthErrors`** are shared `Error` instances, like `ProductErrors`.
+- **DTOs** (`RegisterRequest`, `LoginRequest`, `AuthResponse`, `UserDto`, `AddressRequest`, `AddressDto`) carry DataAnnotations (`Required`, `EmailAddress`, `StringLength`). They describe the shape of the input and are checked by an endpoint filter. On records they need `[property: ...]`, or the attribute lands on the constructor parameter and the validator never sees it. Rules that need the account store (password strength, a taken email) are Identity's job and come back as `Error`s.
+- **`/me` returns a profile, not a new token.** Issuing a token from another token with no check would be a refresh token in disguise.
+ 
 ### Registration (`AddApplication`)
  
 It reads `Cloudinary:BaseUrl` (and throws at startup if it is missing, so the mistake shows at once instead of on the first request), registers `PictureUrlSettings` as a singleton, maps `IProductService` to `ProductService` as scoped, reads `Basket:TimeToLiveDays` into a singleton `BasketSettings`, and registers `ProductLookup` and `CachedProductLookup` (as `IProductLookup`) and `BasketService`. It depends only on the small `IServiceCollection` and `IConfiguration` abstractions, not on the web framework.
+ 
+`IAuthService` is mapped to `AuthService` as scoped.
  
 **Alternative worth knowing.** Projection in specifications already removes the over-fetching that was the main reason for a separate read model. A query service (an interface in Application, queries in Infrastructure) becomes worth it when reads cross several aggregates or need raw SQL, and it is the first step toward CQRS (separate read and write models). It was discussed but not applied.
  
@@ -351,7 +387,7 @@ The API is the web edge and the runnable host. It receives HTTP, calls Applicati
  
 **`AddEndpoints`** scans the assembly with reflection for non-abstract classes implementing `IEndpoint` and registers each (`TryAddEnumerable` prevents duplicates). **`MapEndpoints`** resolves them all and calls `MapEndpoint`. Endpoints are transient because they hold no state.
  
-**`ProductEndpoints`.** `app.MapGroup("products")` gives all routes a shared prefix, and `WithTags` groups them in Swagger. `MapGet("{id:guid}", ...)` maps a route where `:guid` is a route constraint: a value that is not a GUID does not match, so `/products/brands` can never be read as an ID. The handlers are `static` methods that ask for what they need as parameters: the service (from DI), the `Guid id` (from the route), a `ProductQuery` (the whole query string, bound with `[AsParameters]`: `pageNumber` and `pageSize` with defaults 1 and 5, plus the optional filters and sort), and a `CancellationToken` (tied to the request, set when the client disconnects). `WithSummary` and `Produces<T>(status)` describe each route for Swagger, including the 400 for bad paging input. They are required because the handlers return `IResult`, which hides the body type. The four product routes also call `CacheOutput("Catalog")` (section 6). The basket routes do not.
+**`ProductEndpoints`.** `app.MapGroup("products")` gives all routes a shared prefix, and `WithTags` groups them in Swagger. `MapGet("{id:guid}", ...)` maps a route where `:guid` is a route constraint: a value that is not a GUID does not match, so `/products/brands` can never be read as an ID. The handlers are `static` methods that ask for what they need as parameters: the service (from DI), the `Guid id` (from the route), a `ProductQuery` (the whole query string, bound with `[AsParameters]`: `pageNumber` and `pageSize` with defaults 1 and 5, plus the optional filters and sort), and a `CancellationToken` (tied to the request, set when the client disconnects). `WithSummary` and `Produces<T>(status)` describe each route for Swagger, including the 400 for bad paging input. They are required because the handlers return `IResult`, which hides the body type. The products group calls `CacheOutput("Catalog")` once, so every product route is cached (section 6). The basket and auth groups are not cached and carry `Cache-Control: no-store` (see the endpoint filters below).
  
 | Method | Route | Returns |
 | --- | --- | --- |
@@ -362,6 +398,14 @@ The API is the web edge and the runnable host. It receives HTTP, calls Applicati
 | GET | `/api/v1/baskets/{id}` | A basket, empty if none exists yet |
 | PUT | `/api/v1/baskets/{id}` | Replaces the basket with the items sent (400 for invalid items) |
 | DELETE | `/api/v1/baskets/{id}` | Deletes the basket, or 404 |
+| POST | `/api/v1/auth/register` | Creates an account and returns a token (409 if the email is taken) |
+| POST | `/api/v1/auth/login` | Returns a token (401 for wrong credentials or a locked account) |
+| GET | `/api/v1/auth/email-exists?email=` | `true` or `false` |
+| GET | `/api/v1/auth/me` | The logged-in user. Needs a token |
+| GET | `/api/v1/auth/addresses` | The user's addresses, default first. Needs a token |
+| POST | `/api/v1/auth/addresses` | Adds an address (the first is the default; at most 10). Needs a token |
+| PUT | `/api/v1/auth/addresses/{id}` | Replaces an address; `isDefault: true` makes it the default. 404 for an id that is not yours. Needs a token |
+| DELETE | `/api/v1/auth/addresses/{id}` | Deletes an address; deleting the default promotes the newest remaining one. Needs a token |
  
 **Query parameters of the product list.** All are optional and combine with AND.
  
@@ -426,22 +470,38 @@ Every reply has the same shape, so clients write one parser: `success`, `data` o
  
 **`GlobalExceptionHandler`** implements `IExceptionHandler`. It catches anything unexpected, logs the full exception with the method and path (structured logging: `{Method}` and `{Path}` become searchable fields), and returns a 500 in the same unified shape. In Development the description carries the exception message, which saves digging through the console. In every other environment it is a generic sentence, because messages are written for developers and can leak table names, SQL fragments or data values. The `traceId` in the response is what links a client's report to the log entry. `AddExceptionHandler<T>()` registers it, and `UseExceptionHandler()` must be the first middleware so it wraps everything after it. `AddProblemDetails()` stays registered because `UseExceptionHandler()` requires it as a fallback. One rule comes first: if the exception is an `OperationCanceledException` and the request was aborted (`RequestAborted`), the client has gone away, so the handler logs nothing as an error and writes no response. A `BadHttpRequestException` (a query value the framework cannot bind, such as `?brandId=abc`) is logged as information and returned as a 400 `Request.Invalid` with the exception's own status code; in Development the description carries the binding message.
  
-**`UseStatusCodePages`** covers responses that have a status but no body, which neither the endpoints nor the exception handler produce: a request that matches no route (such as `/products/abc`, rejected by the `:guid` constraint) or a wrong method. It writes the same envelope with `Request.NotFound`, `Request.MethodNotAllowed` or `Request.Failed`, so clients never receive an empty error.
+**`UseStatusCodePages`** covers responses that have a status but no body, which neither the endpoints nor the exception handler produce: a request that matches no route (such as `/products/abc`, rejected by the `:guid` constraint) or a wrong method. It writes the same envelope with `Request.NotFound`, `Request.MethodNotAllowed` or `Request.Failed`, so clients never receive an empty error. The authentication middleware also writes 401 and 403 with no body, so those get `Auth.Unauthorized` and `Auth.Forbidden` the same way.
+ 
+### Authentication and authorization
+ 
+**Authentication** answers "who is this?", and here it is the JWT bearer middleware: it reads `Authorization: Bearer <token>`, checks the signature, issuer, audience and expiry (with a 30-second tolerance, the default is 5 minutes), and builds the user from the claims. **Authorization** answers "may this user do this?" and runs after it. `AddJwtAuthentication` (in `API/Authentication`) uses the same `JwtSettings` as the token generator, so the two sides cannot disagree about the key. `MapInboundClaims = false` keeps the claim names we issued (`sub`, `role`) instead of ASP.NET's long URL names.
+ 
+`AuthEndpoints` makes register, login and email-exists public and puts `me` and `addresses` in a sub-group with one `RequireAuthorization()`, so a route added there later is protected by default. The user comes from the token (`ClaimsPrincipal.GetUserId()` reads `sub`), never from the URL or body, so a client can only reach its own addresses. A role check later is one call: `.RequireAuthorization(policy => policy.RequireRole(Roles.Admin))`.
+ 
+**How roles are checked.** Roles are read once at login (`UserAccount.Roles`), written into the token as `role` claims, and answered by the framework from the claims (`RoleClaimType = "role"`), so a protected request costs no database query and the identity service needs no per-request `GetRoles` call. The trade-off is that a role change applies only after the token expires (60 minutes) or the user logs in again. Methods to read or change another user's roles belong to later admin endpoints.
+ 
+### Endpoint filters
+ 
+An endpoint filter (`IEndpointFilter`) runs before and after a Minimal API handler and can read its arguments or stop the request. It is the Minimal API version of the controller action filter. It runs after authorization and in the order the filters are added.
+ 
+- **`ValidationEndpointFilter<TRequest>`** runs `Validator.TryValidateObject` on the request body and returns the standard 400 with one `ApiValidationError` per invalid field (names in camelCase, like the JSON). Applied with `.WithValidation<RegisterRequest>()` on register, login and the address update.
+- **`NoStoreEndpointFilter`** sets `Cache-Control: no-store`, so browsers and proxies never keep tokens, profiles, addresses or baskets. Applied to the whole auth and basket groups with `.NoStore()`.
+- **Why the catalog cache is not a filter.** Output caching already varies by parameter, evicts by tag, locks against many requests for one missing entry, and can store in Redis. A filter that stores responses would rebuild all of that, and it could not read the data of an `IResult` that writes itself. So the filters do the jobs the framework does not.
  
 ### `Program.cs` in order
  
 1. `WebApplication.CreateBuilder(args)` loads configuration (`appsettings.json`, the environment-specific file, user secrets in Development, environment variables) and sets up logging and DI.
-2. Services are registered: JSON options, versioning, endpoints, Swagger, output caching, `AddApplication`, `AddInfrastructure`, problem details, the exception handler.
+2. Services are registered: JSON options, versioning, endpoints, Swagger, output caching, `AddApplication`, `AddInfrastructure`, `AddJwtAuthentication`, problem details, the exception handler.
 3. `builder.Build()` freezes the container and creates the app.
-4. The **middleware pipeline** is built, and order matters because each request passes through it top to bottom: exception handler first, then (development only) database migration, seeding and Swagger, then `UseHttpsRedirection`, then `UseOutputCache`, then `MapEndpoints`. The output cache comes after the exception handler so a failure while building a response still becomes the unified 500.
+4. The **middleware pipeline** is built, and order matters because each request passes through it top to bottom: exception handler first, then (development only) database migration, seeding and Swagger, then `UseHttpsRedirection`, then `UseAuthentication` and `UseAuthorization`, then `UseOutputCache`, then `MapEndpoints`. The output cache comes after authorization so a cached response is never served around a protection. The output cache comes after the exception handler so a failure while building a response still becomes the unified 500.
 5. `app.Run()` starts the server.
  
 Migration and seeding run only in Development, through `app.Services.InitializeDatabaseAsync()`, an extension method in Infrastructure that creates a scope (because `DbContext` is scoped and no request exists at startup) and disposes it with `await using`.
  
 ### Configuration and images
  
-- **`appsettings.json`** holds non-secret settings: logging levels, the connection strings (`DefaultConnection` for SQL Server and `Redis`), the image base URL, `Basket:TimeToLiveDays`, `Caching:OutputCacheStore` (`Memory` or `Redis`) and `AllowedHosts`.
-- **User secrets** (`UserSecretsId` in the `.csproj`) store secrets outside the project folder so they are never committed. Production uses environment variables or a secret store.
+- **`appsettings.json`** holds non-secret settings: logging levels, the connection strings (`DefaultConnection` for SQL Server and `Redis`), the image base URL, `Basket:TimeToLiveDays`, `Jwt` (issuer, audience, minutes), `Caching:OutputCacheStore` (`Memory` or `Redis`) and `AllowedHosts`.
+- **User secrets** (`UserSecretsId` in the `.csproj`) store secrets outside the project folder so they are never committed. Production uses environment variables or a secret store. The JWT signing key is `Jwt:Key` (`Jwt__Key` in the environment); the optional development superAdmin is `Seed:SuperAdminEmail` and `Seed:SuperAdminPassword`. The `dotnet ef` tools start the app, so they need the key too.
 - **`launchSettings.json`** defines profiles for local runs: the URLs, whether to open a browser, and `ASPNETCORE_ENVIRONMENT=Development`, which is what switches on seeding and Swagger. Without a profile, the app runs as Production.
 - **Images on Cloudinary.** The database stores only a public ID (such as `SlimFitJeans`), and the query adds the base URL, so images are served by a CDN, resized and converted by URL parameters (`f_auto,q_auto` picks the best format and quality), and survive redeployment, unlike files in `wwwroot`. A wrong public ID gives a Cloudinary 404.
 - **Swagger** (`AddSwaggerGen`, `UseSwagger`, `UseSwaggerUI`) generates an OpenAPI description of the endpoints and a page to try them. It is development-only.
@@ -476,7 +536,7 @@ A cache hit skips the box it points past. The dotted line is the output cache's 
 **Output caching** stores the finished HTTP response and replays it, so a hit skips the endpoint, the service, the database and the serializer. It is part of ASP.NET Core.
  
 - **The `Catalog` policy:** 60 seconds, `SetVaryByQuery` with every parameter that changes the response (`pageNumber`, `pageSize`, `brandId`, `typeId`, `search`, `minPrice`, `maxPrice`, `sort`) and the tag `catalog`. By default the key contains the whole query string, so `?x=1`, `?x=2`, ... would create an entry per request and fill memory. Listing only the parameters the endpoint reads closes that door, and listing all of them keeps a filtered page from being answered with another page's cache entry. Requests with `search` skip the cache, because free text produces too many distinct keys.
-- **Opt in per endpoint,** with `CacheOutput("Catalog")`, never with a global base policy. A global policy would also cache `GET /baskets/{id}` and replay one customer's basket to everyone.
+- **Opt in per group,** with `CacheOutput("Catalog")` on the products group (one call covers every product route, including ones added later), never with a global base policy. A global policy would also cache `GET /baskets/{id}` and replay one customer's basket to everyone.
 - **Default rules stay on:** only `GET` and `HEAD`, only `200`, nothing for authenticated requests or responses that set cookies. So 400 and 404 replies are never cached.
 - **Locking is on by default,** so when an entry expires and many requests arrive, one builds the response and the others wait for it.
 - **The tag** lets a future write endpoint call `IOutputCacheStore.EvictByTagAsync` and drop every catalog response at once.
@@ -497,7 +557,45 @@ A cache hit skips the box it points past. The dotted line is the output cache's 
  
 **Open question.** What HybridCache and the product routes do while Redis is stopped has not been checked yet. The basket routes fail with a 500 through the global handler.
  
-## 7. Every pattern in one table
+## 7. Identity and JWT
+ 
+Accounts are a module of their own: a separate `AppIdentityDbContext` in the same database (schema `identity`), `AuthService` for the rules, and a signed token instead of a server-side session.
+ 
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as AuthEndpoints
+    participant S as AuthService
+    participant I as IdentityService
+    participant T as JwtTokenGenerator
+    C->>A: POST auth/login with email and password
+    A->>A: ValidationEndpointFilter checks the shape
+    A->>S: LoginAsync
+    S->>I: FindByEmail, then CheckPassword with lockout
+    I-->>S: UserAccount and PasswordCheck
+    S->>T: Create token for the user
+    T-->>S: signed JWT and expiry
+    S-->>A: Result with AuthResponse
+    A-->>C: 200 with the token
+    C->>A: GET auth/me with Authorization Bearer token
+    A->>A: JWT middleware checks signature, issuer, audience, expiry
+    A->>S: GetCurrentUserAsync with the id from the sub claim
+    S-->>C: 200 with the profile
+```
+ 
+**Why a token and not a session.** A cookie session makes the server remember each logged-in user, which is harder to scale across servers and awkward for mobile apps and other services. A JWT is self-contained: the server signs a small JSON document once and later only checks the signature, with no lookup. The price is that a token cannot be revoked before it expires, so it lives for 60 minutes.
+ 
+**What is in the token.** Three Base64Url parts, `header.payload.signature`. The payload holds `sub` (the user id), `email`, `name`, `role` (one per role), `jti` (a unique id), `iss`, `aud`, `iat`, `nbf` and `exp`. A JWT is signed, not encrypted, so anyone can read it and nobody can change it; it never holds a password or hash. The algorithm is HS256, a shared secret key, because the same API signs and validates. Asymmetric keys (RS256) matter when other services must validate tokens without being able to create them.
+ 
+**The key.** `Jwt:Key` is at least 32 characters and never in the repository: user secrets in development, `Jwt__Key` in production. Changing it logs everyone out, which is also the emergency way to invalidate every token.
+ 
+**Login safety.** Wrong email and wrong password return the same 401. Five wrong passwords lock the account for five minutes (`UserManager` counts the failures). Passwords are hashed by Identity, never stored.
+ 
+**Testing by hand.** `Auth.http` registers, logs in, captures the token and calls every route, including the 400, 401, 404 and 409 cases.
+ 
+**Left out on purpose:** rate limiting on login and register, refresh tokens, email confirmation and password reset, tying the basket to the user, CORS for a browser front end, and the Order module (which should take an idempotency key, so a double click or a retry cannot create two orders). `email-exists` is implemented because the course lists it, but it reveals which emails have accounts, so it should be rate limited or removed before a real launch.
+ 
+## 8. Every pattern in one table
  
 I use this as a revision sheet: for each idea, the problem it removes and where it lives in the code.
  
@@ -543,6 +641,18 @@ I use this as a revision sheet: for each idea, the problem it removes and where 
 | Parameter object | A long list of query parameters in every signature | `ProductQuery` with `[AsParameters]` |
 | Whitelisted sorting | Client-chosen column names, numeric enum values | `ProductSortOptions` maps text to `ProductSort` |
 | Vary by every parameter | A cached page served for the wrong filter | `SetVaryByQuery(...)` in the `Catalog` policy |
+| Separate DbContext per module | Accounts and catalog migrating and failing together | `AppIdentityDbContext`, schema `identity`, own history table |
+| Ports and adapters for a library | Application depending on `UserManager` | `IIdentityService`, `IdentityService` |
+| JWT bearer authentication | Server-side sessions that do not scale or suit mobile clients | `JwtTokenGenerator`, `AddJwtAuthentication` |
+| Fail fast on configuration | A missing signing key found on the first login | `JwtSettings.FromConfiguration` |
+| Account lockout | Unlimited password guessing | `IdentityService.CheckPasswordAsync`, lockout options |
+| Same error for unknown email and wrong password | Listing which emails have accounts | `AuthErrors.InvalidCredentials` |
+| Authorization on a route group | A forgotten attribute leaving a route open | `RequireAuthorization()` on the `secured` sub-group |
+| Endpoint filter | The same check repeated in every handler | `ValidationEndpointFilter`, `NoStoreEndpointFilter` |
+| No-store for personal responses | Tokens and addresses kept in browser or proxy caches | `.NoStore()` on the auth and basket groups |
+| Reference data in a migration | Roles missing outside Development | `RoleConfiguration` with `HasData` |
+| Filtered unique index | Two default addresses for one user, from a bug or a race | `HasIndex(UserId).IsUnique().HasFilter("[IsDefault] = 1")`, plus clear-then-set in one transaction |
+| Claims-based roles | A database lookup for roles on every request | `role` claims in the JWT, `RequireRole` |
 | Conventional commits | History nobody can read | `feat:`, `fix:`, `refactor:` messages |
  
-**Considered but not applied:** CQRS and MediatR (separate read and write paths, a dispatcher), a query service for reads that cross several aggregates, write endpoints for the catalog (create, update, delete), a Redis hash per basket item, a version check for concurrent basket writes, Redis health checks and a 503 for an unavailable Redis, full-text search (the current search is `LIKE '%text%'`, which cannot use an index), sorting by arbitrary columns, authentication and authorization, and a validation library for request bodies. Automated tests are also next: the `tests/` folder is waiting. They are the natural next topics once this base is clear.
+**Considered but not applied:** CQRS and MediatR (separate read and write paths, a dispatcher), a query service for reads that cross several aggregates, write endpoints for the catalog (create, update, delete), a Redis hash per basket item, a version check for concurrent basket writes, Redis health checks and a 503 for an unavailable Redis, full-text search (the current search is `LIKE '%text%'`, which cannot use an index), sorting by arbitrary columns, refresh tokens, rate limiting, and a validation library such as FluentValidation (the request bodies use DataAnnotations through an endpoint filter). Automated tests are also next: the `tests/` folder is waiting. They are the natural next topics once this base is clear.

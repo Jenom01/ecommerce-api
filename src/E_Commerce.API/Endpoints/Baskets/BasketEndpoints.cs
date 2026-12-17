@@ -1,7 +1,11 @@
-﻿using E_Commerce.API.Responses;
+﻿using E_Commerce.API.Authentication;
+using E_Commerce.API.Filters;
+using E_Commerce.API.Responses;
 using E_Commerce.Application.Baskets;
 using E_Commerce.Application.Baskets.Dtos;
 using E_Commerce.Application.Common.Results;
+using E_Commerce.Domain.Baskets;
+using System.Security.Claims;
 
 namespace E_Commerce.API.Endpoints.Baskets;
 
@@ -12,35 +16,87 @@ internal sealed class BasketEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("baskets").WithTags("baskets");
+        var group = app.MapGroup("baskets").WithTags("baskets").NoStore();
 
-        group.MapGet("{id:guid}", GetBasket)
-            .WithSummary("Retrieves a basket. A basket that does not exist yet comes back empty.")
+        group.MapGet("{id:guid}", GetGuestBasket)
+            .WithSummary("Retrieves a guest basket. A basket that does not exist yet comes back empty.")
             .Produces<SuccessResponse<BasketDto>>()
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
 
-        group.MapPut("{id:guid}", UpdateBasket)
-            .WithSummary("Replaces the contents of a basket.")
+        group.MapPut("{id:guid}", UpdateGuestBasket)
+            .WithSummary("Replaces the contents of a guest basket.")
             .Produces<SuccessResponse<BasketDto>>()
             .Produces<ErrorResponse>(StatusCodes.Status400BadRequest)
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
 
-        group.MapDelete("{id:guid}", DeleteBasket)
-            .WithSummary("Deletes a basket.")
+        group.MapDelete("{id:guid}", DeleteGuestBasket)
+            .WithSummary("Deletes a guest basket.")
             .Produces<SuccessResponse<Success>>()
             .Produces<ErrorResponse>(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status500InternalServerError);
+
+        var mine = group.MapGroup("me").RequireAuthorization();
+
+        mine.MapGet(string.Empty, GetMyBasket)
+            .WithSummary("Retrieves the logged-in user's basket (empty if none).")
+            .Produces<SuccessResponse<BasketDto>>()
+            .Produces<ErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
+
+        mine.MapPut(string.Empty, UpdateMyBasket)
+            .WithSummary("Replaces the contents of the logged-in user's basket.")
+            .Produces<SuccessResponse<BasketDto>>()
+            .Produces<ErrorResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
+
+        mine.MapDelete(string.Empty, DeleteMyBasket)
+            .WithSummary("Deletes the logged-in user's basket.")
+            .Produces<SuccessResponse<Success>>()
+            .Produces<ErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ErrorResponse>(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status500InternalServerError);
+
+        mine.MapPost("merge", MergeGuestBasket)
+            .WithSummary("Moves a guest basket into the logged-in user's basket. Safe to call again.")
+            .Produces<SuccessResponse<MergeBasketResponse>>()
+            .Produces<ErrorResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
     }
 
-    private static async Task<IResult> GetBasket(Guid id, IBasketService service,
+    private static async Task<IResult> GetGuestBasket(Guid id, IBasketService service,
         CancellationToken ct)
-            => (await service.GetAsync(id, ct)).ToApiResult("Basket retrieved successfully.");
+            => (await service.GetAsync(BasketKey.ForGuest(id), ct))
+                .ToApiResult("Basket retrieved successfully.");
 
-    private static async Task<IResult> UpdateBasket(Guid id, UpdateBasketRequest request,
+    private static async Task<IResult> UpdateGuestBasket(Guid id, UpdateBasketRequest request,
         IBasketService service, CancellationToken ct)
-            => (await service.UpdateAsync(id, request, ct)).ToApiResult("Basket updated successfully.");
+            => (await service.UpdateAsync(BasketKey.ForGuest(id), request, ct))
+                .ToApiResult("Basket updated successfully.");
 
-    private static async Task<IResult> DeleteBasket(Guid id, IBasketService service,
+    private static async Task<IResult> DeleteGuestBasket(Guid id, IBasketService service,
         CancellationToken ct)
-            => (await service.DeleteAsync(id, ct)).ToApiResult("Basket deleted successfully.");
+            => (await service.DeleteAsync(BasketKey.ForGuest(id), ct))
+                .ToApiResult("Basket deleted successfully.");
+
+    private static async Task<IResult> GetMyBasket(ClaimsPrincipal user, IBasketService service,
+        CancellationToken ct)
+            => (await service.GetAsync(BasketKey.ForUser(user.GetUserId()), ct))
+                .ToApiResult("Basket retrieved successfully.");
+
+    private static async Task<IResult> UpdateMyBasket(UpdateBasketRequest request, ClaimsPrincipal user,
+        IBasketService service, CancellationToken ct)
+            => (await service.UpdateAsync(BasketKey.ForUser(user.GetUserId()), request, ct))
+                .ToApiResult("Basket updated successfully.");
+
+    private static async Task<IResult> DeleteMyBasket(ClaimsPrincipal user, IBasketService service,
+        CancellationToken ct)
+            => (await service.DeleteAsync(BasketKey.ForUser(user.GetUserId()), ct))
+                .ToApiResult("Basket deleted successfully.");
+
+    private static async Task<IResult> MergeGuestBasket(MergeBasketRequest request, ClaimsPrincipal user,
+        IBasketService service, CancellationToken ct)
+            => (await service.MergeAsync(user.GetUserId(), request.GuestBasketId, ct))
+                .ToApiResult("Baskets merged successfully.");
 }

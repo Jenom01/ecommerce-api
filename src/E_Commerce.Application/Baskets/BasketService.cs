@@ -12,17 +12,17 @@ namespace E_Commerce.Application.Baskets;
 internal sealed class BasketService(IBasketRepository baskets, IProductLookup products,
     BasketSettings settings) : IBasketService
 {
-    // Business limits. They keep a basket small and bound what a client can store in Redis.
     private const int MaxItems = 5;
     private const int MaxQuantity = 10;
 
-    public async Task<Result<BasketDto>> GetAsync(Guid id, CancellationToken ct = default)
+    public async Task<Result<BasketDto>> GetAsync(BasketKey key, CancellationToken ct = default)
     {
-        var basket = await baskets.GetAsync(id, ct);
-        return ToDto(basket ?? new CustomerBasket(id, []));
+        var basket = await baskets.GetAsync(key, ct);
+        return ToDto(basket ?? new CustomerBasket(key.Id, []));
     }
 
-    public async Task<Result<BasketDto>> UpdateAsync(Guid id, UpdateBasketRequest request, CancellationToken ct = default)
+    public async Task<Result<BasketDto>> UpdateAsync(BasketKey key, UpdateBasketRequest request,
+        CancellationToken ct = default)
     {
         if (request.Items is null) return BasketErrors.ItemsRequired;
         if (request.Items.Count > MaxItems) return BasketErrors.TooManyItems(MaxItems);
@@ -35,28 +35,92 @@ internal sealed class BasketService(IBasketRepository baskets, IProductLookup pr
 
         var items = new List<BasketItem>(request.Items.Count);
 
-        // Sequential on purpose: the list is at most MaxItems long, and the lookups are usually cache hits.
         foreach (var requested in request.Items)
         {
             var product = await products.FindAsync(requested.ProductId, ct);
-
             if (product is null) return BasketErrors.ProductNotFound(requested.ProductId);
 
             items.Add(new BasketItem(
                 product.Id, product.Name, product.PictureUrl, product.Price, requested.Quantity));
         }
 
-        var basket = new CustomerBasket(id, items);
-        await baskets.SaveAsync(basket, settings.TimeToLive, ct);
+        var basket = new CustomerBasket(key.Id, items);
+        await baskets.SaveAsync(key, basket, TimeToLive(key), ct);
         return ToDto(basket);
     }
 
-    public async Task<Result> DeleteAsync(Guid id, CancellationToken ct = default)
+    public async Task<Result> DeleteAsync(BasketKey key, CancellationToken ct = default)
     {
-        // Delete says 404 when there was nothing to delete; Get returns an empty basket instead.
-        if (await baskets.DeleteAsync(id, ct)) return new Success();
+        if (await baskets.DeleteAsync(key, ct)) return new Success();
         return BasketErrors.NotFound;
     }
+
+    public async Task<Result<MergeBasketResponse>> MergeAsync(Guid userId, Guid guestBasketId,
+        CancellationToken ct = default)
+    {
+        if (guestBasketId == Guid.Empty) return BasketErrors.GuestBasketRequired;
+
+        var guestKey = BasketKey.ForGuest(guestBasketId);
+        var userKey = BasketKey.ForUser(userId);
+
+        var guest = await baskets.GetAsync(guestKey, ct);
+        var account = await baskets.GetAsync(userKey, ct) ?? new CustomerBasket(userId, []);
+
+        // Nothing to merge: the guest basket was never saved, has expired, is empty, or was merged already.
+        if (guest is null || guest.Items.Count == 0)
+            return new MergeBasketResponse(ToDto(account), []);
+
+        // 1. Total quantity per product. The account's products come first and keep their place;
+        //    the same product adds up (capped); a new product goes at the end.
+        var order = account.Items.Select(i => i.ProductId).ToList();
+        var quantities = account.Items.ToDictionary(i => i.ProductId, i => i.Quantity);
+
+        foreach (var item in guest.Items)
+        {
+            if (quantities.TryGetValue(item.ProductId, out var current))
+            {
+                quantities[item.ProductId] = Math.Min(current + item.Quantity, MaxQuantity);
+            }
+            else
+            {
+                quantities[item.ProductId] = item.Quantity;
+                order.Add(item.ProductId);
+            }
+        }
+
+        // 2. Build the lines from the catalog, so every price is current. A product that no longer
+        //    exists, or one past the limit of MaxItems, is left out and reported, not an error.
+        //    Sequential on purpose, like UpdateAsync: one scoped DbContext, usually cache hits.
+        var items = new List<BasketItem>(MaxItems);
+        var leftOut = new List<Guid>();
+
+        foreach (var productId in order)
+        {
+            var product = items.Count < MaxItems ? await products.FindAsync(productId, ct) : null;
+
+            if (product is null)
+            {
+                leftOut.Add(productId);
+                continue;
+            }
+
+            items.Add(new BasketItem(
+                product.Id, product.Name, product.PictureUrl, product.Price, quantities[productId]));
+        }
+
+        // 3. Save the user basket and delete the guest basket in one atomic step.
+        var merged = new CustomerBasket(userId, items);
+        var written = await baskets.MergeAsync(guestKey, userKey, merged, settings.UserTimeToLive, ct);
+
+        // false: another request merged this guest basket first. Return what the account holds now.
+        if (!written)
+            return new MergeBasketResponse(ToDto(await baskets.GetAsync(userKey, ct) ?? account), []);
+
+        return new MergeBasketResponse(ToDto(merged), leftOut);
+    }
+
+    private TimeSpan TimeToLive(BasketKey key)
+        => key.IsUser ? settings.UserTimeToLive : settings.GuestTimeToLive;
 
     private static BasketDto ToDto(CustomerBasket basket)
         => new(basket.Id, basket.Items.Select(i =>

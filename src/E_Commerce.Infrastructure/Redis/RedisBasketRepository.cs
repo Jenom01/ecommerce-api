@@ -10,31 +10,52 @@ namespace E_Commerce.Infrastructure.Redis;
 /// </summary>
 internal sealed class RedisBasketRepository(IConnectionMultiplexer redis) : IBasketRepository
 {
-    // Static: created once and reused, because options objects are costly to build.
     private static readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web);
 
     private IDatabase Database => redis.GetDatabase();
 
     // The only place that builds a key, so read, save and delete can never disagree.
-    private static RedisKey KeyOf(Guid id) => $"basket:{id:N}";
+    private static RedisKey KeyOf(BasketKey key) => $"basket:{key.Value}";
 
-    public async Task<CustomerBasket?> GetAsync(Guid id, CancellationToken ct = default)
+    public async Task<CustomerBasket?> GetAsync(BasketKey key, CancellationToken ct = default)
     {
-        // StackExchange.Redis methods take no CancellationToken. WaitAsync lets the caller stop waiting when the request is cancelled.
-        var json = await Database.StringGetAsync(KeyOf(id)).WaitAsync(ct);
+        var json = await Database.StringGetAsync(KeyOf(key)).WaitAsync(ct);
 
         return json.IsNullOrEmpty
             ? null
             : JsonSerializer.Deserialize<CustomerBasket>(json.ToString(), _jsonOptions);
     }
 
-    public async Task SaveAsync(CustomerBasket basket, TimeSpan timeToLive, CancellationToken ct = default)
+    public async Task SaveAsync(BasketKey key, CustomerBasket basket, TimeSpan timeToLive,
+        CancellationToken ct = default)
     {
         var json = JsonSerializer.Serialize(basket, _jsonOptions);
         // Writing with a time to live also restarts the expiry, so an active basket does not expire.
-        await Database.StringSetAsync(KeyOf(basket.Id), json, timeToLive).WaitAsync(ct);
+        await Database.StringSetAsync(KeyOf(key), json, timeToLive).WaitAsync(ct);
     }
 
-    public async Task<bool> DeleteAsync(Guid id, CancellationToken ct = default)
-        => await Database.KeyDeleteAsync(KeyOf(id)).WaitAsync(ct);
+    public async Task<bool> DeleteAsync(BasketKey key, CancellationToken ct = default)
+        => await Database.KeyDeleteAsync(KeyOf(key)).WaitAsync(ct);
+
+    public async Task<bool> MergeAsync(BasketKey source, BasketKey target, CustomerBasket merged,
+        TimeSpan timeToLive, CancellationToken ct = default)
+    {
+        var json = JsonSerializer.Serialize(merged, _jsonOptions);
+
+        // A Redis transaction (MULTI/EXEC): the queued commands run together or not at all.
+        var transaction = Database.CreateTransaction();
+
+        // The condition is the guard against a double merge. If the guest basket is already gone
+        // (a retry, a double click, a second tab), the whole transaction is skipped.
+        transaction.AddCondition(Condition.KeyExists(KeyOf(source)));
+
+        var save = transaction.StringSetAsync(KeyOf(target), json, timeToLive);
+        var delete = transaction.KeyDeleteAsync(KeyOf(source));
+
+        var committed = await transaction.ExecuteAsync().WaitAsync(ct);
+
+        if (committed) await Task.WhenAll(save, delete);
+
+        return committed;
+    }
 }

@@ -17,6 +17,9 @@ internal static class BasketErrors
     public static readonly Error NotFound =
         new("Basket.NotFound", "Basket not found.", ErrorType.NotFound);
 
+    public static readonly Error GuestBasketRequired =
+        new("Basket.GuestBasketRequired", "A guest basket id is required.", ErrorType.Validation);
+
     public static Error TooManyItems(int max) =>
         new("Basket.TooManyItems", $"A basket can hold at most {max} different products.", ErrorType.Validation);
 

@@ -22,14 +22,9 @@ public static class DependencyInjection
         services.AddSingleton(new PictureUrlSettings(baseUrl));
         services.AddScoped<IProductService, ProductService>();
 
-        var days = int.TryParse(configuration["Basket:TimeToLiveDays"], out var parsed)
-            ? parsed
-            : 7;
-
-        if (days < 1)
-            throw new InvalidOperationException("Basket:TimeToLiveDays must be at least 1.");
-
-        services.AddSingleton(new BasketSettings(TimeSpan.FromDays(days)));
+        services.AddSingleton(new BasketSettings(
+            TimeSpan.FromDays(ReadDays(configuration, "Basket:TimeToLiveDays", 7)),
+            TimeSpan.FromDays(ReadDays(configuration, "Basket:UserTimeToLiveDays", 30))));
         // The database lookup is registered as itself so the cached version can receive exactly this class.
         // Anyone who asks for IProductLookup gets the cached version.
         services.AddScoped<ProductLookup>();
@@ -39,5 +34,15 @@ public static class DependencyInjection
         services.AddScoped<IAuthService, AuthService>();
 
         return services;
+    }
+
+    private static int ReadDays(IConfiguration configuration, string key, int fallback)
+    {
+        var days = int.TryParse(configuration[key], out var parsed) ? parsed : fallback;
+
+        if (days < 1)
+            throw new InvalidOperationException($"{key} must be at least 1.");
+
+        return days;
     }
 }

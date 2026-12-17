@@ -1,0 +1,136 @@
+@host = https://localhost:7180
+@base = {{host}}/api/v1/auth
+
+### Register (run it twice: the second time is a 409)
+POST {{base}}/register
+Content-Type: application/json
+
+{
+  "email": "ahmed@shop.local",
+  "password": "Passw0rd123",
+  "displayName": "Ahmed",
+  "phoneNumber": "01000000000"
+}
+
+### Register with an empty body: 400 with a detail per field
+POST {{base}}/register
+Content-Type: application/json
+
+{}
+
+### Register with a weak password: 400 Auth.RegistrationFailed
+POST {{base}}/register
+Content-Type: application/json
+
+{ "email": "weak@shop.local", "password": "abc", "displayName": "Weak" }
+
+### Login (the token is captured for the requests below)
+# @name login
+POST {{base}}/login
+Content-Type: application/json
+
+{ "email": "ahmed@shop.local", "password": "Passw0rd123" }
+
+###
+@token = {{login.response.body.$.data.token}}
+
+### Wrong password: 401 Auth.InvalidCredentials (five in a row lock the account)
+POST {{base}}/login
+Content-Type: application/json
+
+{ "email": "ahmed@shop.local", "password": "Wrong12345" }
+
+### Unknown email: the same 401 body as a wrong password
+POST {{base}}/login
+Content-Type: application/json
+
+{ "email": "nobody@shop.local", "password": "Passw0rd123" }
+
+### Email exists: true
+GET {{base}}/email-exists?email=ahmed@shop.local
+
+### Email exists: false
+GET {{base}}/email-exists?email=nobody@shop.local
+
+### Email exists without the parameter: 400 Request.Invalid
+GET {{base}}/email-exists
+
+### Me without a token: 401 Auth.Unauthorized
+GET {{base}}/me
+
+### Me with a garbage token: 401
+GET {{base}}/me
+Authorization: Bearer not.a.token
+
+### Me with the token: 200, roles ["Customer"]
+GET {{base}}/me
+Authorization: Bearer {{token}}
+
+### Addresses before adding any: 200 with an empty list
+GET {{base}}/addresses
+Authorization: Bearer {{token}}
+
+### Add the first address: 200, isDefault is true even though we did not ask
+# @name first
+POST {{base}}/addresses
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "firstName": "Ahmed", "lastName": "Mostafa", "street": "12 Nile St", "city": "Cairo", "country": "Egypt" }
+
+###
+@firstId = {{first.response.body.$.data.id}}
+
+### Add a second address: 200, isDefault is false
+# @name second
+POST {{base}}/addresses
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "firstName": "Ahmed", "lastName": "Mostafa", "street": "5 Tahrir Sq", "city": "Giza", "country": "Egypt" }
+
+###
+@secondId = {{second.response.body.$.data.id}}
+
+### List: two addresses, the default first
+GET {{base}}/addresses
+Authorization: Bearer {{token}}
+
+### Make the second one the default (and change nothing else): 200
+PUT {{base}}/addresses/{{secondId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "firstName": "Ahmed", "lastName": "Mostafa", "street": "5 Tahrir Sq", "city": "Giza", "country": "Egypt", "isDefault": true }
+
+### List again: the second is first and the only default
+GET {{base}}/addresses
+Authorization: Bearer {{token}}
+
+### Delete the default: 200
+DELETE {{base}}/addresses/{{secondId}}
+Authorization: Bearer {{token}}
+
+### List: the first address is the default again (promoted)
+GET {{base}}/addresses
+Authorization: Bearer {{token}}
+
+### An id that is not yours (or does not exist): 404 Address.NotFound
+PUT {{base}}/addresses/3f2c1c1e-0000-4000-8000-000000000000
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "firstName": "A", "lastName": "B", "street": "C", "city": "D", "country": "E" }
+
+### Send the "first address" POST above until you have ten; the next one is 400 Address.LimitReached
+
+### Invalid address: 400 with details for street and city
+POST {{base}}/addresses
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "firstName": "Ahmed", "lastName": "Mostafa", "street": "", "city": "", "country": "Egypt" }
+
+### Catalog with a token (see the cache check below)
+GET {{host}}/api/v1/products?pageSize=5
+Authorization: Bearer {{token}}

@@ -1,23 +1,15 @@
 ﻿namespace E_Commerce.Domain.Baskets;
 
+/// <summary>A guest's basket, addressed by the Guid the client made up.</summary>
+public sealed record GuestBasketKey(Guid BasketId);
+
+/// <summary>A logged-in user's basket, addressed by the user's id.</summary>
+public sealed record UserBasketKey(Guid UserId);
+
 /// <summary>
-/// Says whose basket is meant: a guest's (the id the client made up) or a logged-in user's.
-/// The kind is part of the stored key, so a guest who sends a user's id gets an empty guest basket
-/// and never reaches that user's basket. Created only through <see cref="ForGuest"/> and <see cref="ForUser"/>.
+/// Whose basket is meant: exactly one of a guest's or a user's. A union, so every switch over it
+/// must handle both cases, and the compiler reports the ones that do not. Each case is stored under
+/// a different Redis key, so a guest who sends a user's id reaches an empty guest basket and never
+/// that user's basket.
 /// </summary>
-public sealed record BasketKey
-{
-    private BasketKey(Guid id, bool isUser)
-    {
-        Id = id;
-        IsUser = isUser;
-    }
-
-    public Guid Id { get; }
-    public bool IsUser { get; }
-
-    public string Value => IsUser ? $"user:{Id:N}" : Id.ToString("N");
-
-    public static BasketKey ForGuest(Guid basketId) => new(basketId, isUser: false);
-    public static BasketKey ForUser(Guid userId) => new(userId, isUser: true);
-}
+public union BasketKey(GuestBasketKey, UserBasketKey);

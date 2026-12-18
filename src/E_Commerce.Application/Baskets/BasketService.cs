@@ -18,7 +18,7 @@ internal sealed class BasketService(IBasketRepository baskets, IProductLookup pr
     public async Task<Result<BasketDto>> GetAsync(BasketKey key, CancellationToken ct = default)
     {
         var basket = await baskets.GetAsync(key, ct);
-        return ToDto(basket ?? new CustomerBasket(key.Id, []));
+        return ToDto(basket ?? new CustomerBasket(IdOf(key), []));
     }
 
     public async Task<Result<BasketDto>> UpdateAsync(BasketKey key, UpdateBasketRequest request,
@@ -44,7 +44,7 @@ internal sealed class BasketService(IBasketRepository baskets, IProductLookup pr
                 product.Id, product.Name, product.PictureUrl, product.Price, requested.Quantity));
         }
 
-        var basket = new CustomerBasket(key.Id, items);
+        var basket = new CustomerBasket(IdOf(key), items);
         await baskets.SaveAsync(key, basket, TimeToLive(key), ct);
         return ToDto(basket);
     }
@@ -60,8 +60,8 @@ internal sealed class BasketService(IBasketRepository baskets, IProductLookup pr
     {
         if (guestBasketId == Guid.Empty) return BasketErrors.GuestBasketRequired;
 
-        var guestKey = BasketKey.ForGuest(guestBasketId);
-        var userKey = BasketKey.ForUser(userId);
+        var guestKey = new GuestBasketKey(guestBasketId);
+        var userKey = new UserBasketKey(userId);
 
         var guest = await baskets.GetAsync(guestKey, ct);
         var account = await baskets.GetAsync(userKey, ct) ?? new CustomerBasket(userId, []);
@@ -119,8 +119,17 @@ internal sealed class BasketService(IBasketRepository baskets, IProductLookup pr
         return new MergeBasketResponse(ToDto(merged), leftOut);
     }
 
-    private TimeSpan TimeToLive(BasketKey key)
-        => key.IsUser ? settings.UserTimeToLive : settings.GuestTimeToLive;
+    private TimeSpan TimeToLive(BasketKey key) => key switch
+    {
+        GuestBasketKey => settings.GuestTimeToLive,
+        UserBasketKey => settings.UserTimeToLive
+    };
+
+    private static Guid IdOf(BasketKey key) => key switch
+    {
+        GuestBasketKey guest => guest.BasketId,
+        UserBasketKey user => user.UserId
+    };
 
     private static BasketDto ToDto(CustomerBasket basket)
         => new(basket.Id, basket.Items.Select(i =>

@@ -67,32 +67,32 @@ internal sealed class BasketEndpoints : IEndpoint
 
     private static async Task<IResult> GetGuestBasket(Guid id, IBasketService service,
         CancellationToken ct)
-            => (await service.GetAsync(BasketKey.ForGuest(id), ct))
+            => (await service.GetAsync(new GuestBasketKey(id), ct))
                 .ToApiResult("Basket retrieved successfully.");
 
     private static async Task<IResult> UpdateGuestBasket(Guid id, UpdateBasketRequest request,
         IBasketService service, CancellationToken ct)
-            => (await service.UpdateAsync(BasketKey.ForGuest(id), request, ct))
+            => (await service.UpdateAsync(new GuestBasketKey(id), request, ct))
                 .ToApiResult("Basket updated successfully.");
 
     private static async Task<IResult> DeleteGuestBasket(Guid id, IBasketService service,
         CancellationToken ct)
-            => (await service.DeleteAsync(BasketKey.ForGuest(id), ct))
+            => (await service.DeleteAsync(new GuestBasketKey(id), ct))
                 .ToApiResult("Basket deleted successfully.");
 
     private static async Task<IResult> GetMyBasket(ClaimsPrincipal user, IBasketService service,
         CancellationToken ct)
-            => (await service.GetAsync(BasketKey.ForUser(user.GetUserId()), ct))
+            => (await service.GetAsync(new UserBasketKey(user.GetUserId()), ct))
                 .ToApiResult("Basket retrieved successfully.");
 
     private static async Task<IResult> UpdateMyBasket(UpdateBasketRequest request, ClaimsPrincipal user,
         IBasketService service, CancellationToken ct)
-            => (await service.UpdateAsync(BasketKey.ForUser(user.GetUserId()), request, ct))
+            => (await service.UpdateAsync(new UserBasketKey(user.GetUserId()), request, ct))
                 .ToApiResult("Basket updated successfully.");
 
     private static async Task<IResult> DeleteMyBasket(ClaimsPrincipal user, IBasketService service,
         CancellationToken ct)
-            => (await service.DeleteAsync(BasketKey.ForUser(user.GetUserId()), ct))
+            => (await service.DeleteAsync(new UserBasketKey(user.GetUserId()), ct))
                 .ToApiResult("Basket deleted successfully.");
 
     private static async Task<IResult> MergeGuestBasket(MergeBasketRequest request, ClaimsPrincipal user,

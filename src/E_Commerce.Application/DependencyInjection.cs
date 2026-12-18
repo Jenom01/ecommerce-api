@@ -23,7 +23,7 @@ public static class DependencyInjection
         services.AddScoped<IProductService, ProductService>();
 
         services.AddSingleton(new BasketSettings(
-            TimeSpan.FromDays(ReadDays(configuration, "Basket:TimeToLiveDays", 7)),
+            TimeSpan.FromDays(ReadDays(configuration, "Basket:GuestTimeToLiveDays", 7)),
             TimeSpan.FromDays(ReadDays(configuration, "Basket:UserTimeToLiveDays", 30))));
         // The database lookup is registered as itself so the cached version can receive exactly this class.
         // Anyone who asks for IProductLookup gets the cached version.

@@ -15,7 +15,12 @@ internal sealed class RedisBasketRepository(IConnectionMultiplexer redis) : IBas
     private IDatabase Database => redis.GetDatabase();
 
     // The only place that builds a key, so read, save and delete can never disagree.
-    private static RedisKey KeyOf(BasketKey key) => $"basket:{key.Value}";
+    // Guest keys keep the old format (32 hex digits), so baskets saved before users existed still work.
+    private static RedisKey KeyOf(BasketKey key) => key switch
+    {
+        GuestBasketKey guest => $"basket:guest:{guest.BasketId:N}",
+        UserBasketKey user => $"basket:user:{user.UserId:N}"
+    };
 
     public async Task<CustomerBasket?> GetAsync(BasketKey key, CancellationToken ct = default)
     {

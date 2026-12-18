@@ -1,6 +1,6 @@
 # E-Commerce API
  
-Ahmed Mostafa Matar · Dec 17, 2026
+Ahmed Mostafa Matar · Dec 18, 2026
  
 A clothing store API built with ASP.NET Core, Entity Framework Core, Redis, ASP.NET Core Identity with JWT, and Clean Architecture. This document explains every pattern and setting in it: what it is, what problem it solves, and where it lives.
  
@@ -160,7 +160,7 @@ Two small types sit in `Domain/Common` because the contracts above use them:
  
 Each item keeps the name, picture and price as they were when it was added, so one read returns everything needed to draw the cart, with no join back to SQL. The price can age, so the order module must read the current price from the database when it creates an order. The ID is a `Guid`: the `{id:guid}` route constraint checks it, and a client cannot put odd characters into a Redis key.
  
-**`BasketKey`** says whose basket is meant: `BasketKey.ForGuest(id)` or `BasketKey.ForUser(userId)`. The kind is part of the stored key, so a guest who sends a user's id reaches an empty guest basket, never that user's. Only the two factory methods can create one.
+**`BasketKey`** says whose basket is meant: a C# 15 union of `GuestBasketKey(Guid BasketId)` and `UserBasketKey(Guid UserId)`. The kind is part of the stored key, so a guest who sends a user's id reaches an empty guest basket, never that user's. Every `switch` over it must handle both cases, so a third kind of key cannot be added without the compiler pointing at each place to update.
  
 **`IBasketRepository`** (`GetAsync`, `SaveAsync` with a time to live, `DeleteAsync`, all taking a `BasketKey`, and `MergeAsync`) is a separate contract and not part of `IUnitOfWork`. The unit of work commits one SQL transaction, and Redis cannot join it, so putting baskets there would suggest a guarantee that does not exist.
  
@@ -231,7 +231,7 @@ LINQ queries are **deferred**: building them runs nothing, and SQL is sent only 
 Redis is an in-memory key-value store with built-in expiry. It fits a basket because the data is temporary, changes often, has no relations and must be fast. Locally it runs from `docker-compose.yml` (`redis:8-alpine`, port 6379). The connection string is `ConnectionStrings:Redis`. In production it carries a password and TLS, so it belongs in user secrets or an environment variable.
  
 - **One `IConnectionMultiplexer`, registered as a singleton.** It is thread-safe and carries all commands over a few shared connections. Creating one per request would waste a connection handshake each time and exhaust sockets. `AbortOnConnectFail = false` lets the API start when Redis is down, and the client reconnects in the background. Only basket calls fail until Redis returns.
-- **`RedisBasketRepository`** (`internal sealed`, singleton) stores each basket as one JSON string under `basket:{id:N}` for a guest and `basket:user:{id:N}` for a user (`BasketKey.Value`; the two formats can never be equal, and baskets saved before users existed keep their key) (`JsonSerializerDefaults.Web`, so camelCase). One `GET` or `SET` is one round trip. A Redis hash would allow changing one item, but every write replaces the whole basket, so it would only add commands.
+- **`RedisBasketRepository`** (`internal sealed`, singleton) stores each basket as one JSON string under `basket:guest:{id:N}` for a guest and `basket:user:{id:N}` for a user (chosen by a `switch` over the `BasketKey` union, so the two formats can never collide) (`JsonSerializerDefaults.Web`, so camelCase). One `GET` or `SET` is one round trip. A Redis hash would allow changing one item, but every write replaces the whole basket, so it would only add commands.
 - **`MergeAsync` is one Redis transaction.** It saves the merged basket under the user key and deletes the guest key together, but only if the guest key still exists (`Condition.KeyExists`). A retry or a second tab finds it gone, the transaction is skipped and nothing is added twice. It touches two keys, so it needs one Redis server (a cluster would need the keys in one hash slot).
 - **`SET` carries the expiry** in the same command. It is atomic, so a key can never exist without a time to live.
 - **Last write wins.** Two tabs saving at once keep the later one. A version number checked on write would be the fix if that ever mattered.
@@ -357,7 +357,7 @@ It is `internal` with only the interface public, and scoped because it depends o
 - **Reading a basket that does not exist returns an empty basket** and writes nothing. Deleting one that does not exist is `Basket.NotFound` (404).
 - **The product lookups run one after another.** They share one scoped `DbContext`, which cannot run two queries at once, so `Task.WhenAll` would throw.
 - **`MergeAsync(userId, guestBasketId)`** moves a guest basket into the user's basket, called by the client right after login or register (`POST /baskets/me/merge`). Same product in both: quantities add, capped at 10. Different products: the account's items first, then the guest's. At most 5 products: the account's items win and the guest's extras come back in `LeftOutProductIds`. Every line is priced again from the catalog, and a product that no longer exists is left out, not an error. If there is no guest basket (never saved, expired, empty, or already merged) it returns the account basket unchanged. The merge is in `BasketService`, not `AuthService`, so identity stays unaware of baskets.
-- **`BasketSettings`** holds two lifetimes: `Basket:TimeToLiveDays` for guests (7 by default) and `Basket:UserTimeToLiveDays` for users (30 by default), restarted on every write. Both must be at least 1 or the app refuses to start.
+- **`BasketSettings`** holds two lifetimes: `Basket:GuestTimeToLiveDays` for guests (7 by default) and `Basket:UserTimeToLiveDays` for users (30 by default), restarted on every write. Both must be at least 1 or the app refuses to start.
  
 **`IProductLookup`** (`internal`) finds one product as a `ProductDto`. `ProductLookup` runs the projected `ProductByIdSpecification`, and `CachedProductLookup` wraps it with HybridCache (section 6). `BasketService` only knows the interface, so caching was added without changing it. `CacheTags.Catalog` (in `Common/Caching`) is the one shared tag name.
  
@@ -373,7 +373,7 @@ It is `internal` with only the interface public, and scoped because it depends o
  
 ### Registration (`AddApplication`)
  
-It reads `Cloudinary:BaseUrl` (and throws at startup if it is missing, so the mistake shows at once instead of on the first request), registers `PictureUrlSettings` as a singleton, maps `IProductService` to `ProductService` as scoped, reads `Basket:TimeToLiveDays` and `Basket:UserTimeToLiveDays` into a singleton `BasketSettings`, and registers `ProductLookup` and `CachedProductLookup` (as `IProductLookup`) and `BasketService`. It depends only on the small `IServiceCollection` and `IConfiguration` abstractions, not on the web framework.
+It reads `Cloudinary:BaseUrl` (and throws at startup if it is missing, so the mistake shows at once instead of on the first request), registers `PictureUrlSettings` as a singleton, maps `IProductService` to `ProductService` as scoped, reads `Basket:GuestTimeToLiveDays` and `Basket:UserTimeToLiveDays` into a singleton `BasketSettings`, and registers `ProductLookup` and `CachedProductLookup` (as `IProductLookup`) and `BasketService`. It depends only on the small `IServiceCollection` and `IConfiguration` abstractions, not on the web framework.
  
 `IAuthService` is mapped to `AuthService` as scoped.
  
@@ -508,7 +508,7 @@ Migration and seeding run only in Development, through `app.Services.InitializeD
  
 ### Configuration and images
  
-- **`appsettings.json`** holds non-secret settings: logging levels, the connection strings (`DefaultConnection` for SQL Server and `Redis`), the image base URL, `Basket:TimeToLiveDays` (guests) and `Basket:UserTimeToLiveDays` (users), `Jwt` (issuer, audience, minutes), `Caching:OutputCacheStore` (`Memory` or `Redis`) and `AllowedHosts`.
+- **`appsettings.json`** holds non-secret settings: logging levels, the connection strings (`DefaultConnection` for SQL Server and `Redis`), the image base URL, `Basket:GuestTimeToLiveDays` (guests) and `Basket:UserTimeToLiveDays` (users), `Jwt` (issuer, audience, minutes), `Caching:OutputCacheStore` (`Memory` or `Redis`) and `AllowedHosts`.
 - **User secrets** (`UserSecretsId` in the `.csproj`) store secrets outside the project folder so they are never committed. Production uses environment variables or a secret store. The JWT signing key is `Jwt:Key` (`Jwt__Key` in the environment); the optional development superAdmin is `Seed:SuperAdminEmail` and `Seed:SuperAdminPassword`. The `dotnet ef` tools start the app, so they need the key too.
 - **`launchSettings.json`** defines profiles for local runs: the URLs, whether to open a browser, and `ASPNETCORE_ENVIRONMENT=Development`, which is what switches on seeding and Swagger. Without a profile, the app runs as Production.
 - **Images on Cloudinary.** The database stores only a public ID (such as `SlimFitJeans`), and the query adds the base URL, so images are served by a CDN, resized and converted by URL parameters (`f_auto,q_auto` picks the best format and quality), and survive redeployment, unlike files in `wwwroot`. A wrong public ID gives a Cloudinary 404.
@@ -521,7 +521,7 @@ Each store holds the data it suits. The rule: data that is the same for everyone
  
 | Data | Where it lives | Why | Lifetime |
 | --- | --- | --- | --- |
-| Basket | Redis only, `basket:{id}` for guests, `basket:user:{id}` for users | Every server must see the same basket, and Redis has built-in expiry | Guest 7 days, user 30 days, restarted on every write |
+| Basket | Redis only, `basket:guest:{id}` for guests, `basket:user:{id}` for users | Every server must see the same basket, and Redis has built-in expiry | Guest 7 days, user 30 days, restarted on every write |
 | Catalog responses | Output cache, memory by default | The finished JSON is returned before any code runs. The responses are small and cheap to rebuild | 60 seconds, tag `catalog` |
 | Product details for baskets | HybridCache: L1 memory, L2 Redis | A few popular products appear in many baskets | L1 1 minute, L2 10 minutes |
 | Output cache store, when `Caching:OutputCacheStore` is `Redis` | Redis | Cached responses and tag eviction are shared between servers | 60 seconds |
@@ -660,7 +660,7 @@ I use this as a revision sheet: for each idea, the problem it removes and where 
 | No-store for personal responses | Tokens and addresses kept in browser or proxy caches | `.NoStore()` on the auth and basket groups |
 | Reference data in a migration | Roles missing outside Development | `RoleConfiguration` with `HasData` |
 | Unique index as the last guard | Two identical addresses for one user when two requests race | `IX_UserAddresses_UserId_NormalizedKey`, with a friendly check in `AuthService` first |
-| Separate key spaces | A guest opening a user's basket by sending the user's id | `BasketKey.ForGuest` and `ForUser` |
+| Separate key spaces | A guest opening a user's basket by sending the user's id | `GuestBasketKey` and `UserBasketKey` (union cases) |
 | Atomic multi-key change | A guest basket merged twice, or half-moved | Redis transaction with `KeyExists` in `MergeAsync` |
 | Filtered unique index | Two default addresses for one user, from a bug or a race | `HasIndex(UserId).IsUnique().HasFilter("[IsDefault] = 1")`, plus clear-then-set in one transaction |
 | Claims-based roles | A database lookup for roles on every request | `role` claims in the JWT, `RequireRole` |

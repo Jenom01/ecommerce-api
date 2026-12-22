@@ -80,3 +80,19 @@ internal sealed class TypesSpecification : BaseSpecification<ProductType, Guid, 
     public TypesSpecification() : base(t => new ProductTypeDto(t.Id, t.Name))
         => AddOrderBy(t => t.Name);
 }
+
+/// <summary>
+/// Several products by id in one query, read straight from the database. Checkout uses it to compare the
+/// basket with the real prices: one query instead of one per item, and never the cached copy that a basket reads.
+/// Soft-deleted products are hidden by the global query filter, so they are simply missing from the result.
+/// </summary>
+internal sealed class ProductsByIdsSpecification : BaseSpecification<Product, Guid, ProductDto>
+{
+    public ProductsByIdsSpecification(IEnumerable<Guid> ids, string pictureBaseUrl)
+        : base(ProductProjections.ToDto(pictureBaseUrl))
+    {
+        // An array, because EF Core translates array.Contains(x) into SQL IN (...) list.
+        var idList = ids.ToArray();
+        AddCriteria(p => idList.Contains(p.Id));
+    }
+}

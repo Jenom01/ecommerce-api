@@ -1,5 +1,6 @@
 ﻿using E_Commerce.Application.Baskets;
 using E_Commerce.Application.Identity;
+using E_Commerce.Application.Orders;
 using E_Commerce.Application.Products;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,6 +33,7 @@ public static class DependencyInjection
         services.AddScoped<IBasketService, BasketService>();
 
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IOrderService, OrderService>();
 
         return services;
     }

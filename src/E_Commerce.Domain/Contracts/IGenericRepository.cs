@@ -15,6 +15,15 @@ public interface IGenericRepository<TEntity, TKey> where TEntity : BaseEntity<TK
     /// </summary>
     Task<TResult?> GetAsync<TResult>(ISpecification<TEntity, TKey, TResult> spec, CancellationToken ct = default);
 
+    /// <summary>
+    /// Loads one entity, tracked by the unit of work, so changes made to it are saved by
+    /// <see cref="IUnitOfWork.SaveChangesAsync"/>. We use it when we are going to change the entity.
+    /// For reading, I prefer the projected <c>GetAsync</c>, which fetches only the needed columns.
+    /// Unlike <see cref="GetByIdAsync"/>, it goes through a query, so the soft-delete filter applies
+    /// and the specification can search by any property (for example a payment intent id).
+    /// </summary>
+    Task<TEntity?> GetEntityAsync(ISpecification<TEntity, TKey> spec, CancellationToken ct = default);
+
     Task<IReadOnlyList<TEntity>> GetAllAsync(CancellationToken ct = default);
     Task<IReadOnlyList<TResult>> GetAllAsync<TResult>(ISpecification<TEntity, TKey, TResult> spec, CancellationToken ct = default);
 

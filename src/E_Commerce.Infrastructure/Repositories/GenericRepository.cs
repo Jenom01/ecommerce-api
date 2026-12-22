@@ -22,6 +22,10 @@ internal sealed class GenericRepository<TEntity, TKey>(StoreDbContext dbContext)
         ISpecification<TEntity, TKey, TResult> spec, CancellationToken ct = default)
             => SpecificationEvaluator.ApplyProjected(_dbSet, spec).FirstOrDefaultAsync(ct);
 
+    // No AsNoTracking on purpose: the caller will change this entity and save it.
+    public Task<TEntity?> GetEntityAsync(ISpecification<TEntity, TKey> spec, CancellationToken ct = default)
+        => SpecificationEvaluator.Apply(_dbSet, spec).FirstOrDefaultAsync(ct);
+
     // AsNoTracking: read-only results need no change tracking, which is faster.
     public async Task<IReadOnlyList<TEntity>> GetAllAsync(CancellationToken ct = default)
         => await _dbSet.AsNoTracking().ToListAsync(ct);

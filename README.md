@@ -1,6 +1,6 @@
 # E-Commerce API
  
-Ahmed Mostafa Matar · Dec 18, 2026
+Ahmed Mostafa Matar · Dec 22, 2026
  
 A clothing store API built with ASP.NET Core, Entity Framework Core, Redis, ASP.NET Core Identity with JWT, and Clean Architecture. This document explains every pattern and setting in it: what it is, what problem it solves, and where it lives.
  
@@ -81,9 +81,10 @@ Directory.Build.props
 Directory.Packages.props
 docker-compose.yml
 src/
-  E_Commerce.Domain/          Baskets, Common, Contracts, Entities, Identity
+  E_Commerce.Domain/          Baskets, Common, Contracts, Entities, Identity, Orders
   E_Commerce.Application/     Common/Caching, Common/Pagination, Results, Specifications,
-                              Baskets/Dtos, Identity/Dtos, Products/Dtos, Projections, Specifications
+                              Baskets/Dtos, Identity/Dtos, Orders (Dtos, Projections, Specifications),
+                              Products/Dtos, Projections, Specifications
   E_Commerce.Infrastructure/  Caching, Data/Configurations, Interceptors, Migrations,
                               Seed, Identity (Configurations, Migrations), Redis, Repositories
   E_Commerce.API/             Authentication, Endpoints, ExceptionHandling, Filters, Responses
@@ -253,7 +254,7 @@ Users and roles have their own `AppIdentityDbContext` in the same database. They
  
 ### Seeding
  
-`DataSeeder` loads initial data (6 brands, 4 types, 13 products) so the API has something to return.
+`DataSeeder` loads initial data (6 brands, 4 types, 13 products, 4 delivery methods) so the API has something to return.
  
 - **JSON files** are copied next to the build output by `<None Update="..." CopyToOutputDirectory="PreserveNewest" />`. They are separate files, not embedded in the DLL, and are read through `AppContext.BaseDirectory`.
 - **Seed records** (`LookupSeed`, `ProductSeed`) exist because the JSON does not match the entities. Entities have private setters and constructors that the deserializer cannot use, and the JSON refers to brands by position (`BrandId: 2`), not by GUID. Reading into plain records, then calling `Create(...)`, keeps the entity validation in force.
@@ -375,7 +376,7 @@ It is `internal` with only the interface public, and scoped because it depends o
  
 It reads `Cloudinary:BaseUrl` (and throws at startup if it is missing, so the mistake shows at once instead of on the first request), registers `PictureUrlSettings` as a singleton, maps `IProductService` to `ProductService` as scoped, reads `Basket:GuestTimeToLiveDays` and `Basket:UserTimeToLiveDays` into a singleton `BasketSettings`, and registers `ProductLookup` and `CachedProductLookup` (as `IProductLookup`) and `BasketService`. It depends only on the small `IServiceCollection` and `IConfiguration` abstractions, not on the web framework.
  
-`IAuthService` is mapped to `AuthService` as scoped.
+`IAuthService` is mapped to `AuthService` as scoped, and `IOrderService` to `OrderService` as scoped (section 8).
  
 **Alternative worth knowing.** Projection in specifications already removes the over-fetching that was the main reason for a separate read model. A query service (an interface in Application, queries in Infrastructure) becomes worth it when reads cross several aggregates or need raw SQL, and it is the first step toward CQRS (separate read and write models). It was discussed but not applied.
  
@@ -601,9 +602,53 @@ sequenceDiagram
  
 **Testing by hand.** `Auth.http` registers, logs in, captures the token and calls every route, including the 400, 401, 404 and 409 cases.
  
-**Left out on purpose:** rate limiting on login and register, refresh tokens, email confirmation and password reset, CORS for a browser front end, and the Order module (which should take an idempotency key, so a double click or a retry cannot create two orders). `email-exists` is implemented because the course lists it, but it reveals which emails have accounts, so it should be rate limited or removed before a real launch.
+**Left out on purpose:** rate limiting on login and register, refresh tokens, email confirmation and password reset, CORS for a browser front end, and the Payment module (the order already has its hooks, section 8). `email-exists` is implemented because the course lists it, but it reveals which emails have accounts, so it should be rate limited or removed before a real launch.
  
-## 8. Every pattern in one table
+## 8. Orders
+ 
+The Order module turns a logged-in user's basket into an order stored in SQL Server. It was designed from the course slides (Sessions 06 and 07), with the changes listed below.
+ 
+### Endpoints
+ 
+| Route | Access | What it does |
+| --- | --- | --- |
+| `GET /api/v1/delivery-methods` | public, output cached (`Catalog`) | the 4 shipping options, cheapest first |
+| `POST /api/v1/orders` | login, header `Idempotency-Key` | basket to order, returns 200 with the order |
+| `GET /api/v1/orders` | login | my orders, paged (max 10), newest first, as summaries |
+| `GET /api/v1/orders/{id}` | login | one of my orders in full; another user's id gives 404 |
+ 
+The `orders` group uses `RequireAuthorization()` and `NoStore()`. The delivery methods are public data, so they use the `Catalog` cache policy.
+ 
+### The model
+ 
+- **`Order`** (aggregate root): `UserId`, `IdempotencyKey`, `Status`, `ShippingAddress` (an owned `OrderAddress`), `DeliveryMethodId`, `DeliveryMethodName`, `DeliveryCost`, `SubTotal`, `PaymentIntentId`, and the `Items`. `Total` is calculated (`SubTotal + DeliveryCost`), not stored. The order date is `CreatedAt`.
+- **`OrderItem`**: `ProductId`, `ProductName`, `PictureUrl`, `UnitPrice`, `Quantity`. `ProductId` is a plain column, not a foreign key.
+- **`DeliveryMethod`**: reference data seeded from `delivery.json`; `ShortName` is unique among active rows.
+- **`OrderStatus`**: `Pending`, `PaymentReceived`, `PaymentFailed`, stored as text and sent as text.
+ 
+### Why it differs from the slides
+ 
+- **The basket comes from the token.** The client sends no `BasketId`; the order is built from `basket:user:{id}`, so nobody can order another person's basket.
+- **Snapshots.** The address, the item names, pictures and prices, and the delivery name and cost are copied into the order. Later catalog or address changes never alter an old order. This is why `OrderItem` is flat instead of owning a `ProductItemOrdered`.
+- **`UserId`, not the email.** An id never changes, and it needs no lookup. There is no foreign key to the user because accounts live in the identity context.
+- **Prices are re-checked from the database in one query** (`ProductsByIdsSpecification`), not through the cached lookup that baskets use. A changed price or a missing product returns `409 Order.BasketOutdated` with the product names, and the order lines are built from catalog values, never from the basket.
+- **Idempotency key.** `POST /orders` requires a new Guid in the `Idempotency-Key` header per checkout. The service first looks for an order with that key and returns it. The unique index on (`UserId`, `IdempotencyKey`) is the final guarantee: when two identical requests race, the loser gets `UniqueConstraintViolationException` (translated from SQL Server errors 2601 and 2627 in `UnitOfWork`) and returns the winner's order.
+- **Address.** The user's default address, or an `addressId` from the user's own addresses, read through `IIdentityService`.
+- **Basket cleanup.** The basket is deleted after the order is saved. If that fails, a retry with the same key returns the order.
+ 
+### The checkout, step by step
+ 
+1. Validate the key and the delivery id (400). 2. Same key already used: return that order. 3. Read the user's basket (400 if empty). 4. Resolve the address (400). 5. Load the delivery method (400). 6. Load the real products in one query and compare prices (409). 7. Build the `Order` with `Order.Create` and save. 8. Delete the basket and return the order.
+ 
+### Hooks for the Payment module
+ 
+`AttachPaymentIntent(id)`, `MarkPaymentReceived()` and `MarkPaymentFailed()` on `Order`, plus a unique filtered index on `PaymentIntentId` so a webhook can find the order. The transitions are idempotent because providers repeat events: a paid order is never moved back to failed, and a failed order can still become paid after a successful retry. The Payment module itself is not built.
+ 
+### Known limits
+ 
+Prices in a basket can be up to about 11 minutes old (the product cache), so a customer may see `Order.BasketOutdated` after a price change until the basket is saved again; product update endpoints, when added, should evict the cache. Stock is not tracked.
+ 
+## 9. Every pattern in one table
  
 I use this as a revision sheet: for each idea, the problem it removes and where it lives in the code.
  
@@ -665,5 +710,11 @@ I use this as a revision sheet: for each idea, the problem it removes and where 
 | Filtered unique index | Two default addresses for one user, from a bug or a race | `HasIndex(UserId).IsUnique().HasFilter("[IsDefault] = 1")`, plus clear-then-set in one transaction |
 | Claims-based roles | A database lookup for roles on every request | `role` claims in the JWT, `RequireRole` |
 | Conventional commits | History nobody can read | `feat:`, `fix:`, `refactor:` messages |
+| Idempotency key | A double click or a retry creating two orders | `Idempotency-Key` header, unique index on (`UserId`, `IdempotencyKey`), replay in `OrderService` |
+| Snapshot at purchase time | Old orders changing when prices, names or addresses change | `OrderItem`, `OrderAddress`, `DeliveryCost` copied into the order |
+| Owned value object | An address with no identity needing its own table | `OwnsOne(ShippingAddress)` in `OrderConfiguration` |
+| Owner-scoped query | One user reading another user's order | `OrderByIdSpecification(userId, orderId)`, 404 for a foreign id |
+| Translating infrastructure errors | The service depending on SQL Server error numbers | `UniqueConstraintViolationException` in `UnitOfWork` |
+| Idempotent state transitions | Duplicate or late payment events corrupting the status | `MarkPaymentReceived`, `MarkPaymentFailed` on `Order` |
  
 **Considered but not applied:** CQRS and MediatR (separate read and write paths, a dispatcher), a query service for reads that cross several aggregates, write endpoints for the catalog (create, update, delete), a Redis hash per basket item, a version check for concurrent basket writes, Redis health checks and a 503 for an unavailable Redis, full-text search (the current search is `LIKE '%text%'`, which cannot use an index), sorting by arbitrary columns, refresh tokens, rate limiting, and a validation library such as FluentValidation (the request bodies use DataAnnotations through an endpoint filter). Automated tests are also next: the `tests/` folder is waiting. They are the natural next topics once this base is clear.

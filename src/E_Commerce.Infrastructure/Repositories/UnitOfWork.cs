@@ -25,11 +25,35 @@ internal sealed class UnitOfWork(StoreDbContext dbContext) : IUnitOfWork
         return repository;
     }
 
+    /// <summary>
+    /// Saves all changes in one transaction. Two database failures are translated into domain exceptions, so
+    /// callers can react to them without knowing about EF Core or SQL Server:
+    /// <list type="bullet">
+    /// <item>
+    /// <description>
+    /// A write that breaks a unique index becomes <see cref="UniqueConstraintViolationException"/>
+    /// (for example, "the same order was already saved by another request"). SQL Server error 2601 is a
+    /// duplicate in a unique index and 2627 is a duplicate in a unique constraint.
+    /// </description>
+    /// </item>
+    /// <item>
+    /// <description>
+    /// A row that someone else changed after it was loaded becomes <see cref="ConcurrencyConflictException"/>
+    /// (for example, two requests changing the same order at the same moment). Nothing is saved.
+    /// </description>
+    /// </item>
+    /// </list>
+    /// Every other database error keeps its own exception.
+    /// </summary>
     public async Task<int> SaveChangesAsync(CancellationToken ct = default)
     {
         try
         {
             return await dbContext.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            throw new ConcurrencyConflictException("The data was changed by someone else.", ex);
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
         {

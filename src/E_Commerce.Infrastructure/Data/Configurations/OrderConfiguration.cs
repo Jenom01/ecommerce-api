@@ -26,6 +26,10 @@ internal sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.Property(o => o.PaymentIntentId)
             .HasMaxLength(Order.MaxPaymentIntentIdLength);
 
+        // Optimistic concurrency: the column is a SQL Server rowversion that EF Core checks on every update.
+        builder.Property(o => o.RowVersion)
+            .IsRowVersion();
+
         builder.Ignore(o => o.Total);
 
         // The address is a value object stored in the Orders table (ShippingAddress_FirstName, ...).

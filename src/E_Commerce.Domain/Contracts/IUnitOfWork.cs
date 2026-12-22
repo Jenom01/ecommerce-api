@@ -14,8 +14,14 @@ public interface IUnitOfWork
     IGenericRepository<TEntity, TKey> GetRepository<TEntity, TKey>()
         where TEntity : BaseEntity<TKey>;
 
+    /// <summary>
+    /// Saves every pending change in one transaction.
+    /// </summary>
     /// <exception cref="UniqueConstraintViolationException">
     /// A unique index rejected the write, for example two identical requests saved the same order key.
+    /// </exception>
+    /// <exception cref="ConcurrencyConflictException">
+    /// The same row was changed by someone else after it was loaded. Nothing was saved.
     /// </exception>
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 }

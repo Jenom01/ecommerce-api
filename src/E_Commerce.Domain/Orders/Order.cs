@@ -55,6 +55,12 @@ public class Order : BaseEntity<Guid>
     /// </summary>
     public string? PaymentIntentId { get; private set; }
 
+    /// <summary>
+    /// Changed by SQL Server on every update. EF Core compares it when saving, so two requests changing
+    /// the same order at the same time cannot overwrite each other silently. Never set by my code.
+    /// </summary>
+    public byte[] RowVersion { get; private set; } = default!;
+
     // Private list with a read-only property: outside code cannot add or remove lines.
     private readonly List<OrderItem> _items = [];
 

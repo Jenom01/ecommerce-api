@@ -1,6 +1,8 @@
 ﻿using E_Commerce.Domain.Common;
 using E_Commerce.Domain.Contracts;
 using E_Commerce.Infrastructure.Data;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 
 namespace E_Commerce.Infrastructure.Repositories;
 
@@ -23,6 +25,15 @@ internal sealed class UnitOfWork(StoreDbContext dbContext) : IUnitOfWork
         return repository;
     }
 
-    public Task<int> SaveChangesAsync(CancellationToken ct = default)
-        => dbContext.SaveChangesAsync(ct);
+    public async Task<int> SaveChangesAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            return await dbContext.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
+        {
+            throw new UniqueConstraintViolationException("A unique index rejected the change.", ex);
+        }
+    }
 }

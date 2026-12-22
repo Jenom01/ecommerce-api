@@ -1,4 +1,5 @@
 ﻿using E_Commerce.Domain.Entities;
+using E_Commerce.Domain.Orders;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 
@@ -12,12 +13,15 @@ internal sealed class DataSeeder(StoreDbContext dbContext) : IDataSeeder
     private sealed record LookupSeed(string Name);
     private sealed record ProductSeed(string Name, string Description, string PictureUrl,
         decimal Price, int BrandId, int TypeId);
+    private sealed record DeliveryMethodSeed(string ShortName, string Description,
+        string DeliveryTime, decimal Price);
 
     public async Task SeedAsync(CancellationToken ct = default)
     {
         await SeedBrandsAsync(ct);
         await SeedTypesAsync(ct);
         await SeedProductsAsync(ct);
+        await SeedDeliveryMethodsAsync(ct);
     }
 
     private async Task SeedBrandsAsync(CancellationToken ct)
@@ -58,6 +62,18 @@ internal sealed class DataSeeder(StoreDbContext dbContext) : IDataSeeder
             p.Name, p.Description, p.PictureUrl, p.Price,
             GetLookupId(brandIds, brandSeeds, p.BrandId, "brand"),
             GetLookupId(typeIds, typeSeeds, p.TypeId, "type"))));
+
+        await dbContext.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedDeliveryMethodsAsync(CancellationToken ct)
+    {
+        if (await dbContext.DeliveryMethods.IgnoreQueryFilters().AnyAsync(ct)) return;
+
+        var seeds = await ReadAsync<DeliveryMethodSeed>("delivery.json", ct);
+
+        dbContext.DeliveryMethods.AddRange(seeds.Select(s => DeliveryMethod.Create(s.ShortName,
+            s.Description, s.DeliveryTime, s.Price)));
 
         await dbContext.SaveChangesAsync(ct);
     }

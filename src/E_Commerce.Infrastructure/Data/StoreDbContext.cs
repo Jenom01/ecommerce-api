@@ -1,5 +1,6 @@
 ﻿using E_Commerce.Domain.Common;
 using E_Commerce.Domain.Entities;
+using E_Commerce.Domain.Orders;
 using E_Commerce.Infrastructure.Data.Configurations;
 using Microsoft.EntityFrameworkCore;
 using System.Linq.Expressions;
@@ -11,6 +12,8 @@ public class StoreDbContext(DbContextOptions<StoreDbContext> options) : DbContex
     public DbSet<ProductBrand> ProductBrands => Set<ProductBrand>();
     public DbSet<ProductType> ProductTypes => Set<ProductType>();
     public DbSet<Product> Products => Set<Product>();
+    public DbSet<DeliveryMethod> DeliveryMethods => Set<DeliveryMethod>();
+    public DbSet<Order> Orders => Set<Order>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

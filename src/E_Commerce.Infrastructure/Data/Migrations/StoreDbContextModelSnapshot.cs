@@ -16,13 +16,13 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208174943_ProductNameUnicode";
+    public override string LastMigrationId => "20261222095852_AddOrders";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -134,6 +134,157 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("ProductTypes");
             });
 
+        modelBuilder.Entity("E_Commerce.Domain.Orders.DeliveryMethod", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("DeliveryTime")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.Property<string>("Description")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<bool>("IsDeleted")
+                    .HasColumnType("bit");
+
+                b.Property<decimal>("Price")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<string>("ShortName")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.Property<DateTimeOffset?>("UpdatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ShortName")
+                    .IsUnique()
+                    .HasFilter("[IsDeleted] = 0");
+
+                b.ToTable("DeliveryMethods");
+            });
+
+        modelBuilder.Entity("E_Commerce.Domain.Orders.Order", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<decimal>("DeliveryCost")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<Guid>("DeliveryMethodId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("DeliveryMethodName")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.Property<Guid>("IdempotencyKey")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("IsDeleted")
+                    .HasColumnType("bit");
+
+                b.Property<string>("PaymentIntentId")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("nvarchar(30)");
+
+                b.Property<decimal>("SubTotal")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<DateTimeOffset?>("UpdatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("DeliveryMethodId");
+
+                b.HasIndex(new[] { "PaymentIntentId" }, "IX_Orders_PaymentIntentId")
+                    .IsUnique()
+                    .HasFilter("[PaymentIntentId] IS NOT NULL");
+
+                b.HasIndex(new[] { "UserId", "CreatedAt" }, "IX_Orders_UserId_CreatedAt")
+                    .IsDescending(false, true);
+
+                b.HasIndex(new[] { "UserId", "IdempotencyKey" }, "IX_Orders_UserId_IdempotencyKey")
+                    .IsUnique();
+
+                b.ToTable("Orders");
+            });
+
+        modelBuilder.Entity("E_Commerce.Domain.Orders.OrderItem", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<bool>("IsDeleted")
+                    .HasColumnType("bit");
+
+                b.Property<Guid>("OrderId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("PictureUrl")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<Guid>("ProductId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("ProductName")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<int>("Quantity")
+                    .HasColumnType("int");
+
+                b.Property<decimal>("UnitPrice")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<DateTimeOffset?>("UpdatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("Id");
+
+                b.HasIndex("OrderId");
+
+                b.ToTable("OrderItem");
+            });
+
         modelBuilder.Entity("E_Commerce.Domain.Entities.Product", b =>
             {
                 b.HasOne("E_Commerce.Domain.Entities.ProductBrand", "Brand")
@@ -153,6 +304,65 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Type");
             });
 
+        modelBuilder.Entity("E_Commerce.Domain.Orders.Order", b =>
+            {
+                b.HasOne("E_Commerce.Domain.Orders.DeliveryMethod", null)
+                    .WithMany()
+                    .HasForeignKey("DeliveryMethodId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.OwnsOne("E_Commerce.Domain.Orders.OrderAddress", "ShippingAddress", b1 =>
+                    {
+                        b1.Property<Guid>("OrderId")
+                            .HasColumnType("uniqueidentifier");
+
+                        b1.Property<string>("City")
+                            .IsRequired()
+                            .HasMaxLength(50)
+                            .HasColumnType("nvarchar(50)");
+
+                        b1.Property<string>("Country")
+                            .IsRequired()
+                            .HasMaxLength(50)
+                            .HasColumnType("nvarchar(50)");
+
+                        b1.Property<string>("FirstName")
+                            .IsRequired()
+                            .HasMaxLength(50)
+                            .HasColumnType("nvarchar(50)");
+
+                        b1.Property<string>("LastName")
+                            .IsRequired()
+                            .HasMaxLength(50)
+                            .HasColumnType("nvarchar(50)");
+
+                        b1.Property<string>("Street")
+                            .IsRequired()
+                            .HasMaxLength(50)
+                            .HasColumnType("nvarchar(50)");
+
+                        b1.HasKey("OrderId");
+
+                        b1.ToTable("Orders");
+
+                        b1.WithOwner()
+                            .HasForeignKey("OrderId");
+                    });
+
+                b.Navigation("ShippingAddress")
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("E_Commerce.Domain.Orders.OrderItem", b =>
+            {
+                b.HasOne("E_Commerce.Domain.Orders.Order", null)
+                    .WithMany("Items")
+                    .HasForeignKey("OrderId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("E_Commerce.Domain.Entities.ProductBrand", b =>
             {
                 b.Navigation("Products");
@@ -161,6 +371,11 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("E_Commerce.Domain.Entities.ProductType", b =>
             {
                 b.Navigation("Products");
+            });
+
+        modelBuilder.Entity("E_Commerce.Domain.Orders.Order", b =>
+            {
+                b.Navigation("Items");
             });
 #pragma warning restore 612, 618
     }

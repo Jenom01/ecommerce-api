@@ -1,0 +1,90 @@
+@host = https://localhost:7180
+@productId = 87a5922f-f115-4834-c0b3-08df50b85260
+@secondProductId = aa04d256-cde5-4036-c0b9-08df50b85260
+# One new Guid per checkout. I'm Keeping it fixed here so that "replay" really repeats the same request.
+@orderKey = 0b6f1c7e-5a43-4d2e-9a61-3f8d2c1e7b90
+
+### Delivery methods (public), cheapest first
+# @name methods
+GET {{host}}/api/v1/delivery-methods
+
+###
+@deliveryId = {{methods.response.body.$.data[1].id}}
+
+### Login (the token is captured for the requests below)
+# @name login
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+
+{ "email": "ahmed@shop.local", "password": "Passw0rd123" }
+
+###
+@token = {{login.response.body.$.data.token}}
+
+### Put two products in the user's basket
+PUT {{host}}/api/v1/baskets/me
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "items": [
+    { "productId": "{{productId}}", "quantity": 2 },
+    { "productId": "{{secondProductId}}", "quantity": 1 }
+] }
+
+### No Idempotency-Key header, expect 400 Order.IdempotencyKeyRequired
+POST {{host}}/api/v1/orders
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "deliveryMethodId": "{{deliveryId}}" }
+
+### Create the order (uses the default address). Expect 200 with status Pending
+# @name created
+POST {{host}}/api/v1/orders
+Authorization: Bearer {{token}}
+Idempotency-Key: {{orderKey}}
+Content-Type: application/json
+
+{ "deliveryMethodId": "{{deliveryId}}" }
+
+###
+@orderId = {{created.response.body.$.data.id}}
+
+### Same key again: the same order comes back, no second order, even though the basket is gone now
+POST {{host}}/api/v1/orders
+Authorization: Bearer {{token}}
+Idempotency-Key: {{orderKey}}
+Content-Type: application/json
+
+{ "deliveryMethodId": "{{deliveryId}}" }
+
+### A new key with an empty basket, expect 400 Order.BasketEmpty
+POST {{host}}/api/v1/orders
+Authorization: Bearer {{token}}
+Idempotency-Key: 7c1d9e52-8b3a-4f60-a2d4-5e6f708192a3
+Content-Type: application/json
+
+{ "deliveryMethodId": "{{deliveryId}}" }
+
+### Unknown delivery method, expect 400 Order.DeliveryMethodNotFound
+POST {{host}}/api/v1/orders
+Authorization: Bearer {{token}}
+Idempotency-Key: 7c1d9e52-8b3a-4f60-a2d4-5e6f708192a3
+Content-Type: application/json
+
+{ "deliveryMethodId": "00000000-0000-0000-0000-0000000000aa" }
+
+### My orders, newest first
+GET {{host}}/api/v1/orders?pageNumber=1&pageSize=5
+Authorization: Bearer {{token}}
+
+### One order
+GET {{host}}/api/v1/orders/{{orderId}}
+Authorization: Bearer {{token}}
+
+### Someone else's or unknown order, expect 404 Order.NotFound
+GET {{host}}/api/v1/orders/00000000-0000-0000-0000-0000000000bb
+Authorization: Bearer {{token}}
+
+### No token, expect 401
+GET {{host}}/api/v1/orders

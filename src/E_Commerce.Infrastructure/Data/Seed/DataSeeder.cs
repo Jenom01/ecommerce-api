@@ -6,7 +6,7 @@ namespace E_Commerce.Infrastructure.Data.Seed;
 
 internal sealed class DataSeeder(StoreDbContext dbContext) : IDataSeeder
 {
-    private static readonly JsonSerializerOptions JsonOptions
+    private static readonly JsonSerializerOptions _jsonOptions
         = new() { PropertyNameCaseInsensitive = true };
 
     private sealed record LookupSeed(string Name);
@@ -82,6 +82,6 @@ internal sealed class DataSeeder(StoreDbContext dbContext) : IDataSeeder
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Data", "Seed", fileName);
         await using var stream = File.OpenRead(path);
-        return await JsonSerializer.DeserializeAsync<List<T>>(stream, JsonOptions, ct) ?? [];
+        return await JsonSerializer.DeserializeAsync<List<T>>(stream, _jsonOptions, ct) ?? [];
     }
 }

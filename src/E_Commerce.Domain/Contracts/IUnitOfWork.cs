@@ -13,5 +13,9 @@ public interface IUnitOfWork
     /// </summary>
     IGenericRepository<TEntity, TKey> GetRepository<TEntity, TKey>()
         where TEntity : BaseEntity<TKey>;
+
+    /// <exception cref="UniqueConstraintViolationException">
+    /// A unique index rejected the write, for example two identical requests saved the same order key.
+    /// </exception>
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 }

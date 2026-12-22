@@ -133,9 +133,9 @@ public class Order : BaseEntity<Guid>
                 $"Payment intent ID cannot exceed {MaxPaymentIntentIdLength} characters.",
                 nameof(paymentIntentId));
 
-        if (Status == OrderStatus.PaymentReceived)
+        if (Status is OrderStatus.PaymentReceived or OrderStatus.Cancelled)
             throw new InvalidOperationException(
-                "A paid order cannot get a new payment intent.");
+                "A paid or cancelled order cannot get a new payment intent.");
 
         PaymentIntentId = paymentIntentId;
     }
@@ -143,6 +143,8 @@ public class Order : BaseEntity<Guid>
     /// <summary>
     /// The payment succeeded. It works from Pending and from PaymentFailed (a retry that worked).
     /// Providers can send the same event twice, so calling it on a paid order is not an error.
+    /// If the order was cancelled in the meantime, the money still arrived, so the status becomes
+    /// PaymentReceived. The payment module must log this case, because it normally needs a refund or a shipment decision.
     /// </summary>
     /// <returns>True if the status changed; false if the order was already paid.</returns>
     public bool MarkPaymentReceived()
@@ -163,6 +165,22 @@ public class Order : BaseEntity<Guid>
         if (Status != OrderStatus.Pending) return false;
 
         Status = OrderStatus.PaymentFailed;
+        return true;
+    }
+
+    /// <summary>
+    /// Cancels an order that is not paid. It works from Pending and from PaymentFailed. A paid order cannot be
+    /// cancelled here: returning money is a separate, deliberate action. Calling it twice is not an error.
+    /// </summary>
+    /// <returns>True if the status changed; false if it was already cancelled.</returns>
+    /// <exception cref="InvalidOperationException">The order is already paid.</exception>
+    public bool Cancel()
+    {
+        if (Status == OrderStatus.Cancelled) return false;
+        if (Status == OrderStatus.PaymentReceived)
+            throw new InvalidOperationException("A paid order cannot be cancelled.");
+
+        Status = OrderStatus.Cancelled;
         return true;
     }
 }

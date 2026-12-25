@@ -74,3 +74,29 @@ internal sealed class OrderForUpdateSpecification : BaseSpecification<Order, Gui
     public OrderForUpdateSpecification(Guid userId, Guid orderId)
         : base(o => o.Id == orderId && o.UserId == userId) { }
 }
+
+/// <summary>
+/// The ids of unpaid orders created before the cutoff, oldest first, one batch at a time.
+/// </summary>
+internal sealed class ExpiredOrderIdsSpecification : BaseSpecification<Order, Guid, Guid>
+{
+    public ExpiredOrderIdsSpecification(DateTimeOffset cutoff, int batchSize)
+        : base(o => o.Id, o => (o.Status == OrderStatus.Pending || o.Status == OrderStatus.PaymentFailed)
+                               && o.CreatedAt < cutoff)
+    {
+        AddOrderBy(o => o.CreatedAt);
+        ApplyPaging(1, batchSize);
+    }
+}
+
+/// <summary>
+/// One unpaid order older than the cutoff, as a tracked entity. Null if it was paid or cancelled in the meantime.
+/// </summary>
+internal sealed class ExpiredOrderSpecification : BaseSpecification<Order, Guid>
+{
+    public ExpiredOrderSpecification(Guid orderId, DateTimeOffset cutoff)
+        : base(o => o.Id == orderId
+                    && (o.Status == OrderStatus.Pending || o.Status == OrderStatus.PaymentFailed)
+                    && o.CreatedAt < cutoff)
+    { }
+}

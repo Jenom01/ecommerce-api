@@ -33,7 +33,7 @@ dotnet run                                                      # Development: m
 stripe listen --forward-to https://localhost:<port>/api/v1/payments/webhook
 ```
  
-Each `.http` file next to `Program.cs` (`Products`, `Baskets`, `Auth`, `Orders`, `Payments`) holds one request per route, including the error cases.
+Each `.http` file next to `Program.cs` (`Auth`, `Baskets`, `Orders`, `Payments`, `Products`) holds one request per route, including the error cases. They read `host` and the test credentials from `http-client.env.json` (pick the `dev` environment in Visual Studio). The admin login for the refund tests goes in `http-client.env.json.user`, which Git ignores.
  
 ## 1. The big picture
  
@@ -83,8 +83,8 @@ Application also uses one small package, `Microsoft.Extensions.Caching.Abstracti
  
 | Lifetime | New instance | Used for |
 | --- | --- | --- |
-| Singleton | Once for the whole app | `TimeProvider`, `PictureUrlSettings`, `BasketSettings`, `IConnectionMultiplexer`, `RedisBasketRepository`, `HybridCache`, `JwtSettings`, `JwtTokenGenerator`, `PaymentSettings`, `StripeSettings`, `IPaymentGateway` (`StripeGateway`) |
-| Scoped | Once per HTTP request | `StoreDbContext`, `UnitOfWork`, `ProductService`, `BasketService`, `CachedProductLookup`, the interceptor, `AppIdentityDbContext`, `IdentityService`, `AuthService`, `OrderService`, `PaymentService`, `PaymentExpiryService` |
+| Singleton | Once for the whole app | `TimeProvider`, `PictureUrlSettings`, `BasketSettings`, `IConnectionMultiplexer`, `RedisBasketRepository`, `HybridCache`, `JwtSettings`, `JwtTokenGenerator`, `PaymentSettings`, `StripeSettings`, `StripeClient` |
+| Scoped | Once per HTTP request | `StoreDbContext`, `UnitOfWork`, `ProductService`, `BasketService`, `CachedProductLookup`, the interceptor, `AppIdentityDbContext`, `IdentityService`, `AuthService`, `OrderService`, `PaymentService`, `PaymentExpiryService`, `StripeGateway` (as `IPaymentGateway`) |
 | Transient | Every time requested | Endpoint classes, which hold no state |
 | Hosted service | Once, for the life of the app | `UnpaidOrderExpiryWorker`. It is a singleton, so it opens a new scope for each piece of work |
  
@@ -309,7 +309,7 @@ Users and roles have their own `AppIdentityDbContext` in the same database. They
 - `AddScoped<IUnitOfWork, UnitOfWork>()` and the seeder: an interface mapped to its implementation.
 - `AddRedis(configuration)`: the multiplexer and `IBasketRepository`. `AddCaching()`: the Redis L2 and HybridCache. Both are `internal` extension methods in `Infrastructure/Redis` and `Infrastructure/Caching`.
 - `AddIdentityModule(configuration)`: `AppIdentityDbContext` with its own history table, `AddIdentityCore` with the password and lockout options, `JwtSettings`, `JwtTokenGenerator`, `IdentityService` and `IdentitySeeder`.
-- `AddPayments(configuration)`: `StripeSettings` (fails at startup without the keys) and `StripeGateway` as `IPaymentGateway`. Only this project references the `Stripe.net` package.
+- `AddPayments(configuration)`: `StripeSettings` (fails at startup without the keys), one `StripeClient` (a singleton that reuses its HTTP connections) and `StripeGateway` as the scoped `IPaymentGateway`. It is an internal extension in `Infrastructure/Payments`, like `AddRedis`. Only this project references the `Stripe.net` package.
  
 In the connection string, `Server=.\SQLEXPRESS` is the local SQL Express instance, `Trusted_Connection=True` uses my Windows login instead of a password, and `TrustServerCertificate=True` skips certificate validation (acceptable on a development machine only).
  
@@ -522,7 +522,7 @@ Every reply has the same shape, so clients write one parser: `success`, `data` o
  
 **Authentication** answers "who is this?", and here it is the JWT bearer middleware: it reads `Authorization: Bearer <token>`, checks the signature, issuer, audience and expiry (with a 30-second tolerance, the default is 5 minutes), and builds the user from the claims. **Authorization** answers "may this user do this?" and runs after it. `AddJwtAuthentication` (in `API/Authentication`) uses the same `JwtSettings` as the token generator, so the two sides cannot disagree about the key. `MapInboundClaims = false` keeps the claim names we issued (`sub`, `role`) instead of ASP.NET's long URL names.
  
-`AuthEndpoints` makes register, login and email-exists public and puts `me` and `addresses` in a sub-group with one `RequireAuthorization()`, so a route added there later is protected by default. The user comes from the token (`ClaimsPrincipal.GetUserId()` reads `sub`), never from the URL or body, so a client can only reach its own addresses. A role check is one call: `.RequireAuthorization(policy => policy.RequireRole(Roles.Admin, Roles.SuperAdmin))`, used by the refund route (section 9).
+`AuthEndpoints` makes register, login and email-exists public and puts `me` and `addresses` in a sub-group with one `RequireAuthorization()`, so a route added there later is protected by default. The user comes from the token (`ClaimsPrincipal.GetUserId()` reads `sub`), never from the URL or body, so a client can only reach its own addresses. A role check is one call: `.RequireAuthorization(AuthorizationPolicies.AdminOnly)`. The policy is registered once in `AddJwtAuthentication` as `RequireRole(Roles.Admin, Roles.SuperAdmin)`, so a new admin route cannot get the rule wrong. The refund route (section 9) uses it.
  
 **How roles are checked.** Roles are read once at login (`UserAccount.Roles`), written into the token as `role` claims, and answered by the framework from the claims (`RoleClaimType = "role"`), so a protected request costs no database query and the identity service needs no per-request `GetRoles` call. The trade-off is that a role change applies only after the token expires (60 minutes) or the user logs in again. Methods to read or change another user's roles belong to later admin endpoints.
  
@@ -704,6 +704,8 @@ stateDiagram-v2
     Refunded --> [*]
 ```
  
+**Testing by hand.** `Orders.http` runs top to bottom: setup, the errors in the order the service checks them (key, delivery id, empty basket, address, delivery method), the happy path with a fresh `Idempotency-Key`, a repeat with the same key, and the reads. It needs a default address from `Auth.http`.
+ 
 ### Known limits
  
 Prices in a basket can be up to about 11 minutes old (the product cache), so a customer may see `Order.BasketOutdated` after a price change until the basket is saved again; product update endpoints, when added, should evict the cache. Stock is not tracked. There is no customer endpoint to cancel an order yet: `Cancel()` is used by the expiry worker (section 9).
@@ -744,7 +746,7 @@ sequenceDiagram
 - **The client secret is not stored.** A repeated call asks Stripe for the intent again, so no secret sits in the database. The intent is created once per order: the Stripe idempotency key `order-{id:N}` makes a double click return the same intent.
 - **The webhook, not the browser, says "paid".** A browser can close before it reports back, or lie. `ReadWebhook` checks the `Stripe-Signature` header against `Stripe:WebhookSecret` (`EventUtility.ConstructEvent`, with `throwOnApiVersionMismatch: false` so a newer Stripe API version does not reject valid events). A bad signature is a 400. The endpoint reads the raw body, because the signature covers the exact bytes.
 - **Webhooks are repeated and arrive late, so handling is idempotent.** The service finds the order by `PaymentIntentId` and returns a `WebhookOutcome`: `Applied`, `Unchanged` (a repeat), `Ignored` (an event or intent we do not track) or `PaidAfterCancellation`. All of them answer 200, because a non-200 makes Stripe retry for days. `PaidAfterCancellation` is logged at the API edge: the customer paid for an order the expiry worker had cancelled, so someone must look at it, and the order shows `PaymentReceived` (section 8).
-- **Errors** in `PaymentErrors`: `AlreadyPaid`, `OrderCancelled`, `IntentUnavailable` (Stripe is down or refused), `Busy` (a concurrent change, 409, retry), `InvalidWebhook`, `Rejected`, `NotRefundable`, `RefundFailed`. Stripe's own error messages are never sent to the client.
+- **Errors** in `PaymentErrors`: `AlreadyPaid`, `OrderCancelled`, `IntentUnavailable` (Stripe is down or refused), `Busy` (a concurrent change, 409, retry), `InvalidWebhook`, `Rejected`, `NotRefundable`, `RefundFailed`. When Stripe refuses a request, its reason is passed on inside `Payment.Rejected` (a 400); no other Stripe detail reaches the client.
  
 ### Expiring unpaid orders
  
@@ -768,10 +770,10 @@ An admin refunds a paid order with `POST /payments/{orderId}/refund`. The route 
 | --- | --- | --- |
 | `Stripe:SecretKey`, `Stripe:WebhookSecret` | user secrets, or `Stripe__SecretKey` in production | Both required; the app stops at startup without them. `StripeSettings` is a class, not a record, so `ToString` cannot leak them |
 | `Payments:Currency` | `appsettings.json` | `usd` |
-| `Payments:PendingOrderTimeoutMinutes` | `appsettings.json` | 60 |
+| `Payments:PendingOrderTimeoutMinutes` | `appsettings.json` | 60. `appsettings.Development.json` lowers it to 10 so a manual test is not cancelled under your hands; set it to 1 only to test the expiry worker |
 | `Payments:ExpiryCheckIntervalMinutes` | `appsettings.json` | 5 |
  
-**Testing by hand.** `Payments.http` has the requests. With `stripe listen` running, confirm the intent with `stripe payment_intents confirm pi_... --payment-method pm_card_visa`, watch the order become `PaymentReceived`, then refund it as the superAdmin. Test the error cases too: no token (401), a customer token on the refund route (403), an unknown order (404), an unpaid order (409), and the same refund twice (200, `AlreadyRefunded`).
+**Testing by hand.** `Payments.http` has the requests (it logs in as the customer and as the seeded superAdmin). With `stripe listen` running, confirm the intent with `stripe payment_intents confirm pi_... --payment-method pm_card_visa`, watch the order become `PaymentReceived`, then refund it as the superAdmin. Test the error cases too: no token (401), a customer token on the refund route (403), an unknown order (404), an unpaid order (409), and the same refund twice (200, `AlreadyRefunded`).
  
 ### Known limits
  

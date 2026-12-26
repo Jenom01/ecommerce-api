@@ -13,7 +13,7 @@ namespace E_Commerce.Domain.Orders;
 /// </summary>
 public class Order : BaseEntity<Guid>
 {
-    public const int MaxPaymentIntentIdLength = 100;
+    public const int MaxPaymentGatewayIdsLength = 100;
 
     /// <summary>
     /// The owner's account id. It is a plain id with no database foreign key, because accounts live in the
@@ -54,6 +54,11 @@ public class Order : BaseEntity<Guid>
     /// The provider's webhook finds the order by it.
     /// </summary>
     public string? PaymentIntentId { get; private set; }
+
+    /// <summary>
+    /// The payment provider's refund id (Stripe: re_...). Null until the order is refunded.
+    /// </summary>
+    public string? RefundId { get; private set; }
 
     /// <summary>
     /// Changed by SQL Server on every update. EF Core compares it when saving, so two requests changing
@@ -128,12 +133,12 @@ public class Order : BaseEntity<Guid>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(paymentIntentId);
 
-        if (paymentIntentId.Length > MaxPaymentIntentIdLength)
+        if (paymentIntentId.Length > MaxPaymentGatewayIdsLength)
             throw new ArgumentException(
-                $"Payment intent ID cannot exceed {MaxPaymentIntentIdLength} characters.",
+                $"Payment intent ID cannot exceed {MaxPaymentGatewayIdsLength} characters.",
                 nameof(paymentIntentId));
 
-        if (Status is OrderStatus.PaymentReceived or OrderStatus.Cancelled)
+        if (Status is OrderStatus.PaymentReceived or OrderStatus.Cancelled or OrderStatus.Refunded)
             throw new InvalidOperationException(
                 "A paid or cancelled order cannot get a new payment intent.");
 
@@ -149,7 +154,7 @@ public class Order : BaseEntity<Guid>
     /// <returns>True if the status changed; false if the order was already paid.</returns>
     public bool MarkPaymentReceived()
     {
-        if (Status == OrderStatus.PaymentReceived) return false;
+        if (Status is OrderStatus.PaymentReceived or OrderStatus.Refunded) return false;
 
         Status = OrderStatus.PaymentReceived;
         return true;
@@ -169,6 +174,22 @@ public class Order : BaseEntity<Guid>
     }
 
     /// <summary>
+    /// Records that the full amount was refunded. Only a paid order can be refunded.
+    /// Returns false when the order is already refunded, so a repeated call changes nothing.
+    /// </summary>
+    public bool MarkRefunded(string refundId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(refundId);
+        if (Status == OrderStatus.Refunded) return false;
+        if (Status != OrderStatus.PaymentReceived)
+            throw new InvalidOperationException("Only a paid order can be refunded.");
+
+        RefundId = refundId.Trim();
+        Status = OrderStatus.Refunded;
+        return true;
+    }
+
+    /// <summary>
     /// Cancels an order that is not paid. It works from Pending and from PaymentFailed. A paid order cannot be
     /// cancelled here: returning money is a separate, deliberate action. Calling it twice is not an error.
     /// </summary>
@@ -177,7 +198,7 @@ public class Order : BaseEntity<Guid>
     public bool Cancel()
     {
         if (Status == OrderStatus.Cancelled) return false;
-        if (Status == OrderStatus.PaymentReceived)
+        if (Status is OrderStatus.PaymentReceived or OrderStatus.Refunded)
             throw new InvalidOperationException("A paid order cannot be cancelled.");
 
         Status = OrderStatus.Cancelled;

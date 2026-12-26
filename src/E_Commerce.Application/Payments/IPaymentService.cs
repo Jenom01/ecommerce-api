@@ -1,4 +1,5 @@
 ﻿using E_Commerce.Application.Common.Results;
+using E_Commerce.Application.Payments.Dtos;
 
 namespace E_Commerce.Application.Payments;
 
@@ -14,6 +15,8 @@ public interface IPaymentService
 
     /// <summary>Verifies a provider webhook and applies it to the order.</summary>
     Task<Result<WebhookOutcome>> HandleWebhookAsync(string rawBody, string? signatureHeader, CancellationToken ct = default);
+
+    Task<Result<RefundDto>> RefundAsync(Guid orderId, CancellationToken ct = default);
 }
 
 /// <summary>Cancels unpaid orders that are too old. Used only by the background job.</summary>

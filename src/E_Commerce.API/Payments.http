@@ -39,3 +39,22 @@ Content-Type: application/json
 Stripe-Signature: t=1,v1=bad
 
 { "type": "payment_intent.succeeded" }
+
+### Refund a paid order (admin token)
+POST {{baseUrl}}/api/v1/payments/{{orderId}}/refund
+Authorization: Bearer {{adminToken}}
+
+### Same call again: 200 with status AlreadyRefunded, nothing new in Stripe
+POST {{baseUrl}}/api/v1/payments/{{orderId}}/refund
+Authorization: Bearer {{adminToken}}
+
+### Customer token: 403
+POST {{baseUrl}}/api/v1/payments/{{orderId}}/refund
+Authorization: Bearer {{customerToken}}
+
+### No token: 401
+POST {{baseUrl}}/api/v1/payments/{{orderId}}/refund
+
+### Unknown order: 404
+POST {{baseUrl}}/api/v1/payments/00000000-0000-0000-0000-000000000001/refund
+Authorization: Bearer {{adminToken}}

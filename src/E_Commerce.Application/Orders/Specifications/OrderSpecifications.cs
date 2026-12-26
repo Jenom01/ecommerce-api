@@ -76,6 +76,14 @@ internal sealed class OrderForUpdateSpecification : BaseSpecification<Order, Gui
 }
 
 /// <summary>
+/// One order by id, tracked, for any user. Only admin-only code may use it.
+/// </summary>
+internal sealed class OrderForRefundSpecification : BaseSpecification<Order, Guid>
+{
+    public OrderForRefundSpecification(Guid orderId) => AddCriteria(o => o.Id == orderId);
+}
+
+/// <summary>
 /// The ids of unpaid orders created before the cutoff, oldest first, one batch at a time.
 /// </summary>
 internal sealed class ExpiredOrderIdsSpecification : BaseSpecification<Order, Guid, Guid>

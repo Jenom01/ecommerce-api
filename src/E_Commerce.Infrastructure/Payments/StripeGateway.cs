@@ -92,6 +92,35 @@ internal sealed class StripeGateway(StripeClient client, StripeSettings settings
         return new PaymentEvent(stripeEvent.Id, kind.Value, intent.Id);
     }
 
+    public async Task<GatewayRefund> RefundAsync(Guid orderId, string paymentIntentId, CancellationToken ct = default)
+    {
+        try
+        {
+            // No Amount means "refund everything that is left".
+            var options = new RefundCreateOptions
+            {
+                PaymentIntent = paymentIntentId,
+                Reason = "requested_by_customer"
+            };
+            var request = new RequestOptions { IdempotencyKey = $"refund-{orderId:N}" };
+
+            var refund = await client.V1.Refunds.CreateAsync(options, request, ct);
+
+            var status = refund.Status switch
+            {
+                "succeeded" => GatewayRefundStatus.Succeeded,
+                "failed" or "canceled" => GatewayRefundStatus.Failed,
+                _ => GatewayRefundStatus.Pending
+            };
+            return new GatewayRefund(refund.Id, status);
+        }
+        catch (StripeException ex) when (ex.StripeError?.Type == "invalid_request_error")
+        {
+            // For example charge_already_refunded: the request itself cannot succeed, so do not retry.
+            throw new PaymentRejectedException(ex.StripeError.Message ?? ex.Message, ex);
+        }
+    }
+
     private static GatewayIntent ToGatewayIntent(PaymentIntent intent) => new(
         intent.Id,
         intent.ClientSecret,

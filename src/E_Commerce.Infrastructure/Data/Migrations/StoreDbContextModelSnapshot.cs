@@ -16,7 +16,7 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222125924_AddOrderRowVersion";
+    public override string LastMigrationId => "20261226114626_AddOrderRefund";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -208,6 +208,10 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(100)
                     .HasColumnType("nvarchar(100)");
 
+                b.Property<string>("RefundId")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
                 b.Property<byte[]>("RowVersion")
                     .IsConcurrencyToken()
                     .IsRequired()
@@ -236,6 +240,10 @@ partial class StoreDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex(new[] { "PaymentIntentId" }, "IX_Orders_PaymentIntentId")
                     .IsUnique()
                     .HasFilter("[PaymentIntentId] IS NOT NULL");
+
+                b.HasIndex(new[] { "RefundId" }, "IX_Orders_RefundId")
+                    .IsUnique()
+                    .HasFilter("[RefundId] IS NOT NULL");
 
                 b.HasIndex(new[] { "UserId", "CreatedAt" }, "IX_Orders_UserId_CreatedAt")
                     .IsDescending(false, true);

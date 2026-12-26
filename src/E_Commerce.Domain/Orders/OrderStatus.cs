@@ -15,5 +15,7 @@ public enum OrderStatus
     /// The order was cancelled before it was paid (for example the customer never paid and it expired).
     /// A cancelled order is never shipped.
     /// </summary>
-    Cancelled
+    Cancelled,
+
+    Refunded
 }

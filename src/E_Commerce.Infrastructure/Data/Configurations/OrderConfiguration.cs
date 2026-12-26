@@ -24,7 +24,10 @@ internal sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
             .HasPrecision(18, 2);
 
         builder.Property(o => o.PaymentIntentId)
-            .HasMaxLength(Order.MaxPaymentIntentIdLength);
+            .HasMaxLength(Order.MaxPaymentGatewayIdsLength);
+
+        builder.Property(o => o.RefundId)
+            .HasMaxLength(Order.MaxPaymentGatewayIdsLength);
 
         // Optimistic concurrency: the column is a SQL Server rowversion that EF Core checks on every update.
         builder.Property(o => o.RowVersion)
@@ -78,5 +81,9 @@ internal sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.HasIndex(o => o.PaymentIntentId, "IX_Orders_PaymentIntentId")
                .IsUnique()
                .HasFilter("[PaymentIntentId] IS NOT NULL");
+
+        builder.HasIndex(o => o.RefundId, "IX_Orders_RefundId")
+               .IsUnique()
+               .HasFilter("[RefundId] IS NOT NULL");
     }
 }

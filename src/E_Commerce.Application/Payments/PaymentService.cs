@@ -1,6 +1,7 @@
 ﻿using E_Commerce.Application.Common.Results;
 using E_Commerce.Application.Orders;
 using E_Commerce.Application.Orders.Specifications;
+using E_Commerce.Application.Payments.Dtos;
 using E_Commerce.Domain.Contracts;
 using E_Commerce.Domain.Orders;
 using E_Commerce.Domain.Payments;
@@ -104,6 +105,46 @@ internal sealed class PaymentService(IUnitOfWork unitOfWork, IPaymentGateway gat
         return paymentEvent.Kind == PaymentEventKind.Succeeded && wasCancelled
             ? WebhookOutcome.PaidAfterCancellation
             : WebhookOutcome.Applied;
+    }
+
+    public async Task<Result<RefundDto>> RefundAsync(Guid orderId, CancellationToken ct = default)
+    {
+        var order = await unitOfWork.GetRepository<Order, Guid>()
+            .GetEntityAsync(new OrderForRefundSpecification(orderId), ct);
+        if (order is null) return OrderErrors.NotFound;
+
+        // A repeated request is a success: nothing is sent to Stripe again.
+        if (order.Status == OrderStatus.Refunded)
+            return new RefundDto(order.Id, order.RefundId!, order.Total, settings.Currency, "AlreadyRefunded");
+
+        if (order.Status != OrderStatus.PaymentReceived || order.PaymentIntentId is null)
+            return PaymentErrors.NotRefundable;
+
+        GatewayRefund refund;
+        try
+        {
+            refund = await gateway.RefundAsync(order.Id, order.PaymentIntentId, ct);
+        }
+        catch (PaymentRejectedException ex)
+        {
+            return PaymentErrors.Rejected(ex.Message);
+        }
+
+        if (refund.Status == GatewayRefundStatus.Failed) return PaymentErrors.RefundFailed;
+
+        order.MarkRefunded(refund.Id);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(ct);
+        }
+        catch (ConcurrencyConflictException)
+        {
+            // Someone changed the order between our read and our save.
+            // The refund call is safe to repeat: Stripe replays the same refund for the same key.
+            return PaymentErrors.Busy;
+        }
+
+        return new RefundDto(order.Id, refund.Id, order.Total, settings.Currency, refund.Status.ToString());
     }
 
     // 12.34 becomes 1234 cents. Math.Round avoids 12.339999 style surprises; decimal has none, but the rule is explicit.

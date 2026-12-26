@@ -31,6 +31,11 @@ public interface IPaymentGateway
     /// <returns>The event, or null for an event type we do not use.</returns>
     /// <exception cref="InvalidWebhookException">The signature is missing, wrong or too old.</exception>
     PaymentEvent? ReadWebhook(string rawBody, string? signatureHeader);
+
+    /// <summary>
+    /// Refunds the whole payment. The order id makes the call idempotent at the provider.
+    /// </summary>
+    Task<GatewayRefund> RefundAsync(Guid orderId, string paymentIntentId, CancellationToken ct = default);
 }
 
 /// <summary>A payment as the gateway reports it. <see cref="ClientSecret"/> is private: send it only to the order's owner.</summary>
@@ -43,3 +48,8 @@ public enum GatewayIntentStatus { Open, Succeeded, Cancelled }
 public sealed record PaymentEvent(string EventId, PaymentEventKind Kind, string PaymentIntentId);
 
 public enum PaymentEventKind { Succeeded, Failed }
+
+/// <summary>What the provider answered: its refund id and where the refund stands.</summary>
+public sealed record GatewayRefund(string Id, GatewayRefundStatus Status);
+
+public enum GatewayRefundStatus { Succeeded, Pending, Failed }

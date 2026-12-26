@@ -1,0 +1,41 @@
+@host = https://localhost:7180
+# An order you already created with Orders.http (copy its id).
+@orderId = 00000000-0000-0000-0000-000000000000
+
+### Login
+# @name login
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+
+{ "email": "ahmed@shop.local", "password": "Passw0rd123" }
+
+###
+@token = {{login.response.body.$.data.token}}
+
+### Prepare the payment. Expect 200 with a clientSecret that starts with pi_ and contains _secret_
+POST {{host}}/api/v1/payments/{{orderId}}
+Authorization: Bearer {{token}}
+
+### Again: the same clientSecret comes back (one payment per order)
+POST {{host}}/api/v1/payments/{{orderId}}
+Authorization: Bearer {{token}}
+
+### Unknown or someone else's order, expect 404 Order.NotFound
+POST {{host}}/api/v1/payments/00000000-0000-0000-0000-0000000000cc
+Authorization: Bearer {{token}}
+
+### No token, expect 401
+POST {{host}}/api/v1/payments/{{orderId}}
+
+### Webhook without a signature, expect 400 Payment.InvalidWebhook
+POST {{host}}/api/v1/payments/webhook
+Content-Type: application/json
+
+{ "type": "payment_intent.succeeded" }
+
+### Webhook with a wrong signature, expect 400 Payment.InvalidWebhook
+POST {{host}}/api/v1/payments/webhook
+Content-Type: application/json
+Stripe-Signature: t=1,v1=bad
+
+{ "type": "payment_intent.succeeded" }

@@ -13,6 +13,9 @@ internal static class PaymentErrors
     public static readonly Error OrderCancelled =
         new("Payment.OrderCancelled", "This order was cancelled. Place a new order.", ErrorType.Conflict);
 
+    public static readonly Error OrderRefunded =
+        new("Payment.OrderRefunded", "This order was refunded. Place a new order.", ErrorType.Conflict);
+
     public static readonly Error IntentUnavailable =
         new("Payment.IntentUnavailable", "The payment of this order is no longer available. Contact support.", ErrorType.Conflict);
 

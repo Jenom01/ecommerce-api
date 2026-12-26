@@ -1,60 +1,115 @@
-@host = https://localhost:7180
-# An order you already created with Orders.http (copy its id).
-@orderId = 4023181e-12be-4e9a-aae5-08df6342b6ae
+@base = {{host}}/api/v1/payments
 
-### Login
+# Paste an order id from Orders.http (a Pending order of the customer).
+@orderId = <paste here>
+# A second Pending order that you will never pay.
+@unpaidOrderId = <paste here>
+
+### ---------- Logins ----------
+
 # @name login
 POST {{host}}/api/v1/auth/login
 Content-Type: application/json
 
-{ "email": "ahmed@shop.local", "password": "Passw0rd123" }
+{ "email": "{{customerEmail}}", "password": "{{customerPassword}}" }
 
 ###
 @token = {{login.response.body.$.data.token}}
 
-### Prepare the payment. Expect 200 with a clientSecret that starts with pi_ and contains _secret_
-POST {{host}}/api/v1/payments/{{orderId}}
+# The seeded superAdmin (Development only, from the user secrets).
+# @name adminLogin
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+
+{ "email": "{{adminEmail}}", "password": "{{adminPassword}}" }
+
+###
+@adminToken = {{adminLogin.response.body.$.data.token}}
+
+### ---------- Prepare the payment ----------
+
+### 200 with a clientSecret that starts with pi_ and contains _secret_
+# @name prepare
+POST {{base}}/{{orderId}}
 Authorization: Bearer {{token}}
+
+###
+# The payment intent id is the part of clientSecret before _secret_. Copy it for the Stripe CLI.
+@clientSecret = {{prepare.response.body.$.data.clientSecret}}
 
 ### Again: the same clientSecret comes back (one payment per order)
-POST {{host}}/api/v1/payments/{{orderId}}
+POST {{base}}/{{orderId}}
 Authorization: Bearer {{token}}
 
-### Unknown or someone else's order, expect 404 Order.NotFound
-POST {{host}}/api/v1/payments/00000000-0000-0000-0000-0000000000cc
+### Unknown or someone else's order: 404 Order.NotFound
+POST {{base}}/00000000-0000-0000-0000-0000000000cc
 Authorization: Bearer {{token}}
 
-### No token, expect 401
-POST {{host}}/api/v1/payments/{{orderId}}
+### No token: 401
+POST {{base}}/{{orderId}}
 
-### Webhook without a signature, expect 400 Payment.InvalidWebhook
-POST {{host}}/api/v1/payments/webhook
+### ---------- Pay it (not an HTTP request) ----------
+# Terminal 1:  stripe listen --forward-to https://localhost:7180/api/v1/payments/webhook --events payment_intent.succeeded,payment_intent.payment_failed
+#              (put the whsec_ it prints into the Stripe:WebhookSecret user secret and restart the API)
+# Terminal 2:  stripe payment_intents confirm pi_XXXX --payment-method pm_card_visa --return-url https://example.com
+# Terminal 1 must show [200] for payment_intent.succeeded. Then check the order below.
+
+### Order status: PaymentReceived after the webhook
+GET {{host}}/api/v1/orders/{{orderId}}
+Authorization: Bearer {{token}}
+
+### Already paid: 409 Payment.AlreadyPaid
+POST {{base}}/{{orderId}}
+Authorization: Bearer {{token}}
+
+### ---------- Webhook errors (anonymous route) ----------
+
+### No signature: 400 Payment.InvalidWebhook
+POST {{base}}/webhook
 Content-Type: application/json
 
 { "type": "payment_intent.succeeded" }
 
-### Webhook with a wrong signature, expect 400 Payment.InvalidWebhook
-POST {{host}}/api/v1/payments/webhook
+### Wrong signature: 400 Payment.InvalidWebhook
+POST {{base}}/webhook
 Content-Type: application/json
 Stripe-Signature: t=1,v1=bad
 
 { "type": "payment_intent.succeeded" }
 
-### Refund a paid order (admin token)
-POST {{baseUrl}}/api/v1/payments/{{orderId}}/refund
-Authorization: Bearer {{adminToken}}
-
-### Same call again: 200 with status AlreadyRefunded, nothing new in Stripe
-POST {{baseUrl}}/api/v1/payments/{{orderId}}/refund
-Authorization: Bearer {{adminToken}}
-
-### Customer token: 403
-POST {{baseUrl}}/api/v1/payments/{{orderId}}/refund
-Authorization: Bearer {{customerToken}}
+### ---------- Refunds (admin only) ----------
 
 ### No token: 401
-POST {{baseUrl}}/api/v1/payments/{{orderId}}/refund
+POST {{base}}/{{orderId}}/refund
 
-### Unknown order: 404
-POST {{baseUrl}}/api/v1/payments/00000000-0000-0000-0000-000000000001/refund
+### A customer token: 403 Auth.Forbidden
+POST {{base}}/{{orderId}}/refund
+Authorization: Bearer {{token}}
+
+### Unknown order: 404 Order.NotFound
+POST {{base}}/00000000-0000-0000-0000-0000000000dd/refund
 Authorization: Bearer {{adminToken}}
+
+### An order that was never paid: 409 Payment.NotRefundable
+POST {{base}}/{{unpaidOrderId}}/refund
+Authorization: Bearer {{adminToken}}
+
+### Refund the paid order: 200, status Succeeded, a re_ id
+POST {{base}}/{{orderId}}/refund
+Authorization: Bearer {{adminToken}}
+
+### Again: 200 with status AlreadyRefunded, and `stripe refunds list --limit 3` still shows one refund
+POST {{base}}/{{orderId}}/refund
+Authorization: Bearer {{adminToken}}
+
+### The order now says Refunded
+GET {{host}}/api/v1/orders/{{orderId}}
+Authorization: Bearer {{token}}
+
+### Paying a refunded order: 409 Payment.OrderRefunded (after Part 1)
+POST {{base}}/{{orderId}}
+Authorization: Bearer {{token}}
+
+### Replay the old succeeded event (stripe events resend evt_XXXX): the order must stay Refunded
+GET {{host}}/api/v1/orders/{{orderId}}
+Authorization: Bearer {{token}}

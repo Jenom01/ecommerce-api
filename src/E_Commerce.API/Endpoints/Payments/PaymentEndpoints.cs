@@ -39,12 +39,16 @@ internal sealed class PaymentEndpoints : IEndpoint
             .Produces<ErrorResponse>(StatusCodes.Status400BadRequest)
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
 
-        group.MapPost("{orderId:guid}/refund", RefundAsync)
-             .RequireAuthorization(policy => policy.RequireRole(Roles.Admin, Roles.SuperAdmin))
-             .WithSummary("Refunds a paid order in full. Admin only.")
-             .Produces<ApiResponse<RefundDto>>(StatusCodes.Status200OK)
-             .Produces<ApiResponse<object>>(StatusCodes.Status404NotFound)
-             .Produces<ApiResponse<object>>(StatusCodes.Status409Conflict);
+        group.MapPost("{orderId:guid}/refund", RefundOrder)
+            .RequireAuthorization(policy => policy.RequireRole(Roles.Admin, Roles.SuperAdmin))
+            .WithSummary("Refunds a paid order in full. Admin only. Repeating the call returns the same refund.")
+            .Produces<SuccessResponse<RefundDto>>()
+            .Produces<ErrorResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ErrorResponse>(StatusCodes.Status403Forbidden)
+            .Produces<ErrorResponse>(StatusCodes.Status404NotFound)
+            .Produces<ErrorResponse>(StatusCodes.Status409Conflict)
+            .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
     }
 
     private static async Task<IResult> CreateOrReuseIntent(Guid orderId, ClaimsPrincipal user,
@@ -81,7 +85,7 @@ internal sealed class PaymentEndpoints : IEndpoint
         return Results.Ok();
     }
 
-    private static async Task<IResult> RefundAsync(Guid orderId, IPaymentService payments,
+    private static async Task<IResult> RefundOrder(Guid orderId, IPaymentService service,
         CancellationToken ct)
-            => (await payments.RefundAsync(orderId, ct)).ToApiResult();
+            => (await service.RefundAsync(orderId, ct)).ToApiResult("Order refunded successfully.");
 }

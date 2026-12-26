@@ -1,4 +1,3 @@
-@host = https://localhost:7180
 @base = {{host}}/api/v1/products
 
 ### ---------- Reference data (also captures ids for the filters) ----------

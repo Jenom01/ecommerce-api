@@ -1,4 +1,3 @@
-@host = https://localhost:7180
 @base = {{host}}/api/v1/auth
 
 ### Register (run it twice: the second time is a 409)
@@ -6,8 +5,8 @@ POST {{base}}/register
 Content-Type: application/json
 
 {
-  "email": "ahmed@shop.local",
-  "password": "Passw0rd123",
+  "email": "{{customerEmail}}",
+  "password": "{{customerPassword}}",
   "displayName": "Ahmed",
   "phoneNumber": "01000000000"
 }
@@ -29,7 +28,7 @@ Content-Type: application/json
 POST {{base}}/login
 Content-Type: application/json
 
-{ "email": "ahmed@shop.local", "password": "Passw0rd123" }
+{ "email": "{{customerEmail}}", "password": "{{customerPassword}}" }
 
 ###
 @token = {{login.response.body.$.data.token}}
@@ -38,16 +37,16 @@ Content-Type: application/json
 POST {{base}}/login
 Content-Type: application/json
 
-{ "email": "ahmed@shop.local", "password": "Wrong12345" }
+{ "email": "{{customerEmail}}", "password": "Wrong12345" }
 
 ### Unknown email: the same 401 body as a wrong password
 POST {{base}}/login
 Content-Type: application/json
 
-{ "email": "nobody@shop.local", "password": "Passw0rd123" }
+{ "email": "nobody@shop.local", "password": "{{customerPassword}}" }
 
 ### Email exists: true
-GET {{base}}/email-exists?email=ahmed@shop.local
+GET {{base}}/email-exists?email={{customerEmail}}
 
 ### Email exists: false
 GET {{base}}/email-exists?email=nobody@shop.local

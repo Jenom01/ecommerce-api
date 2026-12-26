@@ -24,6 +24,7 @@ internal sealed class PaymentService(IUnitOfWork unitOfWork, IPaymentGateway gat
         if (order is null) return OrderErrors.NotFound;
         if (order.Status == OrderStatus.PaymentReceived) return PaymentErrors.AlreadyPaid;
         if (order.Status == OrderStatus.Cancelled) return PaymentErrors.OrderCancelled;
+        if (order.Status == OrderStatus.Refunded) return PaymentErrors.OrderRefunded;
 
         try
         {

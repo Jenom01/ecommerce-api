@@ -1,8 +1,39 @@
 # E-Commerce API
  
-Ahmed Mostafa Matar · Dec 22, 2026
+Ahmed Mostafa Matar · Dec 26, 2026
  
-A clothing store API built with ASP.NET Core, Entity Framework Core, Redis, ASP.NET Core Identity with JWT, and Clean Architecture. This document explains every pattern and setting in it: what it is, what problem it solves, and where it lives.
+A clothing store API built with ASP.NET Core, Entity Framework Core, Redis, ASP.NET Core Identity with JWT, Stripe payments and Clean Architecture. This document explains every pattern and setting in it: what it is, what problem it solves, and where it lives.
+ 
+## Contents
+ 
+1. [The big picture](#1-the-big-picture)
+2. [Domain layer](#2-domain-layer)
+3. [Infrastructure layer](#3-infrastructure-layer)
+4. [Application layer](#4-application-layer)
+5. [API layer](#5-api-layer)
+6. [Caching and the basket](#6-caching-and-the-basket)
+7. [Identity and JWT](#7-identity-and-jwt)
+8. [Orders](#8-orders)
+9. [Payments and refunds](#9-payments-and-refunds)
+10. [Every pattern in one table](#10-every-pattern-in-one-table)
+ 
+## Quick start
+ 
+Needs the .NET 11 SDK, SQL Server (Express is enough), Docker (for Redis) and, for payments, the Stripe CLI and a Stripe account in test mode.
+ 
+```powershell
+docker compose up -d redis
+cd src/E_Commerce.API
+dotnet user-secrets set "Jwt:Key" "<at least 32 characters>"
+dotnet user-secrets set "Stripe:SecretKey" "sk_test_..."
+dotnet user-secrets set "Stripe:WebhookSecret" "whsec_..."     # printed by: stripe listen
+dotnet user-secrets set "Seed:SuperAdminEmail" "admin@example.com"
+dotnet user-secrets set "Seed:SuperAdminPassword" "<a strong password>"
+dotnet run                                                      # Development: migrates and seeds
+stripe listen --forward-to https://localhost:<port>/api/v1/payments/webhook
+```
+ 
+Each `.http` file next to `Program.cs` (`Products`, `Baskets`, `Auth`, `Orders`, `Payments`) holds one request per route, including the error cases.
  
 ## 1. The big picture
  
@@ -52,9 +83,10 @@ Application also uses one small package, `Microsoft.Extensions.Caching.Abstracti
  
 | Lifetime | New instance | Used for |
 | --- | --- | --- |
-| Singleton | Once for the whole app | `TimeProvider`, `PictureUrlSettings`, `BasketSettings`, `IConnectionMultiplexer`, `RedisBasketRepository`, `HybridCache`, `JwtSettings`, `JwtTokenGenerator` |
-| Scoped | Once per HTTP request | `StoreDbContext`, `UnitOfWork`, `ProductService`, `BasketService`, `CachedProductLookup`, the interceptor, `AppIdentityDbContext`, `IdentityService`, `AuthService` |
+| Singleton | Once for the whole app | `TimeProvider`, `PictureUrlSettings`, `BasketSettings`, `IConnectionMultiplexer`, `RedisBasketRepository`, `HybridCache`, `JwtSettings`, `JwtTokenGenerator`, `PaymentSettings`, `StripeSettings`, `IPaymentGateway` (`StripeGateway`) |
+| Scoped | Once per HTTP request | `StoreDbContext`, `UnitOfWork`, `ProductService`, `BasketService`, `CachedProductLookup`, the interceptor, `AppIdentityDbContext`, `IdentityService`, `AuthService`, `OrderService`, `PaymentService`, `PaymentExpiryService` |
 | Transient | Every time requested | Endpoint classes, which hold no state |
+| Hosted service | Once, for the life of the app | `UnpaidOrderExpiryWorker`. It is a singleton, so it opens a new scope for each piece of work |
  
 A longer-lived service must never depend on a shorter-lived one. A singleton holding a scoped `DbContext` would reuse one context across requests and break.
  
@@ -81,13 +113,13 @@ Directory.Build.props
 Directory.Packages.props
 docker-compose.yml
 src/
-  E_Commerce.Domain/          Baskets, Common, Contracts, Entities, Identity, Orders
+  E_Commerce.Domain/          Baskets, Common, Contracts, Entities, Identity, Orders, Payments
   E_Commerce.Application/     Common/Caching, Common/Pagination, Results, Specifications,
                               Baskets/Dtos, Identity/Dtos, Orders (Dtos, Projections, Specifications),
-                              Products/Dtos, Projections, Specifications
+                              Payments (Dtos), Products/Dtos, Projections, Specifications
   E_Commerce.Infrastructure/  Caching, Data/Configurations, Interceptors, Migrations,
-                              Seed, Identity (Configurations, Migrations), Redis, Repositories
-  E_Commerce.API/             Authentication, Endpoints, ExceptionHandling, Filters, Responses
+                              Seed, Identity (Configurations, Migrations), Payments (Stripe), Redis, Repositories
+  E_Commerce.API/             Authentication, Endpoints, ExceptionHandling, Filters, Responses, Workers
 tests/
 ```
  
@@ -165,6 +197,10 @@ Each item keeps the name, picture and price as they were when it was added, so o
  
 **`IBasketRepository`** (`GetAsync`, `SaveAsync` with a time to live, `DeleteAsync`, all taking a `BasketKey`, and `MergeAsync`) is a separate contract and not part of `IUnitOfWork`. The unit of work commits one SQL transaction, and Redis cannot join it, so putting baskets there would suggest a guarantee that does not exist.
  
+### Payments
+ 
+**`IPaymentGateway`** (`Domain/Payments`) is the port to the payment provider, in the same style as `IIdentityService`. It has `CreateIntentAsync`, `GetIntentAsync`, `CancelIntentAsync`, `RefundAsync` and `ReadWebhook`. Its answers are plain Domain types: `GatewayIntent` (id, client secret, `GatewayIntentStatus`), `GatewayRefund` (id, `GatewayRefundStatus`) and `PaymentEvent` (event id, `PaymentEventKind`, payment intent id). Nothing in Domain knows the word Stripe. Two exceptions mark the failures the caller must tell apart: `PaymentRejectedException` (the provider refused the request, so retrying is pointless) and `InvalidWebhookException` (a bad signature or body).
+ 
 ### Identity
  
 The accounts follow the same rule as everything else: Domain says what it needs, Infrastructure answers with a library. `Domain/Identity` holds plain types and no ASP.NET Core Identity reference.
@@ -177,7 +213,7 @@ The accounts follow the same rule as everything else: Domain says what it needs,
  
 ## 3. Infrastructure layer
  
-Infrastructure is where the outside world lives: the database, files, later email and payments. It implements the Domain contracts using EF Core and SQL Server. Its classes are `internal sealed`, so the rest of the solution can only reach them through interfaces. It references only Domain.
+Infrastructure is where the outside world lives: the database, Redis, accounts and the payment provider. It implements the Domain contracts using EF Core and SQL Server. Its classes are `internal sealed`, so the rest of the solution can only reach them through interfaces. It references only Domain.
  
 ### The database model
  
@@ -273,12 +309,13 @@ Users and roles have their own `AppIdentityDbContext` in the same database. They
 - `AddScoped<IUnitOfWork, UnitOfWork>()` and the seeder: an interface mapped to its implementation.
 - `AddRedis(configuration)`: the multiplexer and `IBasketRepository`. `AddCaching()`: the Redis L2 and HybridCache. Both are `internal` extension methods in `Infrastructure/Redis` and `Infrastructure/Caching`.
 - `AddIdentityModule(configuration)`: `AppIdentityDbContext` with its own history table, `AddIdentityCore` with the password and lockout options, `JwtSettings`, `JwtTokenGenerator`, `IdentityService` and `IdentitySeeder`.
+- `AddPayments(configuration)`: `StripeSettings` (fails at startup without the keys) and `StripeGateway` as `IPaymentGateway`. Only this project references the `Stripe.net` package.
  
 In the connection string, `Server=.\SQLEXPRESS` is the local SQL Express instance, `Trusted_Connection=True` uses my Windows login instead of a password, and `TrustServerCertificate=True` skips certificate validation (acceptable on a development machine only).
  
 ## 4. Application layer
  
-Application holds the use cases: what the system does, such as "get a product by ID". It uses Domain entities and contracts, and knows nothing about SQL or HTTP. Files are grouped by feature (`Products/`), with shared pieces in `Common/`, so everything for one feature sits together and a future `Orders/` folder is self-contained.
+Application holds the use cases: what the system does, such as "get a product by ID". It uses Domain entities and contracts, and knows nothing about SQL or HTTP. Files are grouped by feature (`Products/`), with shared pieces in `Common/`, so everything for one feature sits together and a folder such as `Orders/` or `Payments/` is self-contained.
  
 ### The Result pattern with a union
  
@@ -376,7 +413,7 @@ It is `internal` with only the interface public, and scoped because it depends o
  
 It reads `Cloudinary:BaseUrl` (and throws at startup if it is missing, so the mistake shows at once instead of on the first request), registers `PictureUrlSettings` as a singleton, maps `IProductService` to `ProductService` as scoped, reads `Basket:GuestTimeToLiveDays` and `Basket:UserTimeToLiveDays` into a singleton `BasketSettings`, and registers `ProductLookup` and `CachedProductLookup` (as `IProductLookup`) and `BasketService`. It depends only on the small `IServiceCollection` and `IConfiguration` abstractions, not on the web framework.
  
-`IAuthService` is mapped to `AuthService` as scoped, and `IOrderService` to `OrderService` as scoped (section 8).
+`IAuthService` is mapped to `AuthService` as scoped, `IOrderService` to `OrderService` as scoped (section 8), and `IPaymentService` to `PaymentService` plus `PaymentExpiryService` as scoped, with `PaymentSettings` read from `Payments:*` as a singleton (section 9).
  
 **Alternative worth knowing.** Projection in specifications already removes the over-fetching that was the main reason for a separate read model. A query service (an interface in Application, queries in Infrastructure) becomes worth it when reads cross several aggregates or need raw SQL, and it is the first step toward CQRS (separate read and write models). It was discussed but not applied.
  
@@ -485,7 +522,7 @@ Every reply has the same shape, so clients write one parser: `success`, `data` o
  
 **Authentication** answers "who is this?", and here it is the JWT bearer middleware: it reads `Authorization: Bearer <token>`, checks the signature, issuer, audience and expiry (with a 30-second tolerance, the default is 5 minutes), and builds the user from the claims. **Authorization** answers "may this user do this?" and runs after it. `AddJwtAuthentication` (in `API/Authentication`) uses the same `JwtSettings` as the token generator, so the two sides cannot disagree about the key. `MapInboundClaims = false` keeps the claim names we issued (`sub`, `role`) instead of ASP.NET's long URL names.
  
-`AuthEndpoints` makes register, login and email-exists public and puts `me` and `addresses` in a sub-group with one `RequireAuthorization()`, so a route added there later is protected by default. The user comes from the token (`ClaimsPrincipal.GetUserId()` reads `sub`), never from the URL or body, so a client can only reach its own addresses. A role check later is one call: `.RequireAuthorization(policy => policy.RequireRole(Roles.Admin))`.
+`AuthEndpoints` makes register, login and email-exists public and puts `me` and `addresses` in a sub-group with one `RequireAuthorization()`, so a route added there later is protected by default. The user comes from the token (`ClaimsPrincipal.GetUserId()` reads `sub`), never from the URL or body, so a client can only reach its own addresses. A role check is one call: `.RequireAuthorization(policy => policy.RequireRole(Roles.Admin, Roles.SuperAdmin))`, used by the refund route (section 9).
  
 **How roles are checked.** Roles are read once at login (`UserAccount.Roles`), written into the token as `role` claims, and answered by the framework from the claims (`RoleClaimType = "role"`), so a protected request costs no database query and the identity service needs no per-request `GetRoles` call. The trade-off is that a role change applies only after the token expires (60 minutes) or the user logs in again. Methods to read or change another user's roles belong to later admin endpoints.
  
@@ -500,7 +537,7 @@ An endpoint filter (`IEndpointFilter`) runs before and after a Minimal API handl
 ### `Program.cs` in order
  
 1. `WebApplication.CreateBuilder(args)` loads configuration (`appsettings.json`, the environment-specific file, user secrets in Development, environment variables) and sets up logging and DI.
-2. Services are registered: JSON options, versioning, endpoints, Swagger, output caching, `AddApplication`, `AddInfrastructure`, `AddJwtAuthentication`, problem details, the exception handler.
+2. Services are registered: JSON options, versioning, endpoints, Swagger, output caching, `AddApplication`, `AddInfrastructure`, `AddJwtAuthentication`, problem details, the exception handler, and the `UnpaidOrderExpiryWorker` hosted service.
 3. `builder.Build()` freezes the container and creates the app.
 4. The **middleware pipeline** is built, and order matters because each request passes through it top to bottom: exception handler first, then (development only) database migration, seeding and Swagger, then `UseHttpsRedirection`, then `UseAuthentication` and `UseAuthorization`, then `UseOutputCache`, then `MapEndpoints`. The output cache comes after authorization so a cached response is never served around a protection. The output cache comes after the exception handler so a failure while building a response still becomes the unified 500.
 5. `app.Run()` starts the server.
@@ -509,8 +546,8 @@ Migration and seeding run only in Development, through `app.Services.InitializeD
  
 ### Configuration and images
  
-- **`appsettings.json`** holds non-secret settings: logging levels, the connection strings (`DefaultConnection` for SQL Server and `Redis`), the image base URL, `Basket:GuestTimeToLiveDays` (guests) and `Basket:UserTimeToLiveDays` (users), `Jwt` (issuer, audience, minutes), `Caching:OutputCacheStore` (`Memory` or `Redis`) and `AllowedHosts`.
-- **User secrets** (`UserSecretsId` in the `.csproj`) store secrets outside the project folder so they are never committed. Production uses environment variables or a secret store. The JWT signing key is `Jwt:Key` (`Jwt__Key` in the environment); the optional development superAdmin is `Seed:SuperAdminEmail` and `Seed:SuperAdminPassword`. The `dotnet ef` tools start the app, so they need the key too.
+- **`appsettings.json`** holds non-secret settings: logging levels, the connection strings (`DefaultConnection` for SQL Server and `Redis`), the image base URL, `Basket:GuestTimeToLiveDays` (guests) and `Basket:UserTimeToLiveDays` (users), `Jwt` (issuer, audience, minutes), `Caching:OutputCacheStore` (`Memory` or `Redis`), `Payments` (`Currency`, `PendingOrderTimeoutMinutes`, `ExpiryCheckIntervalMinutes`) and `AllowedHosts`.
+- **User secrets** (`UserSecretsId` in the `.csproj`) store secrets outside the project folder so they are never committed. Production uses environment variables or a secret store. The JWT signing key is `Jwt:Key` (`Jwt__Key` in the environment); the Stripe keys are `Stripe:SecretKey` and `Stripe:WebhookSecret`; the optional development superAdmin is `Seed:SuperAdminEmail` and `Seed:SuperAdminPassword`. The `dotnet ef` tools start the app, so they need the key too.
 - **`launchSettings.json`** defines profiles for local runs: the URLs, whether to open a browser, and `ASPNETCORE_ENVIRONMENT=Development`, which is what switches on seeding and Swagger. Without a profile, the app runs as Production.
 - **Images on Cloudinary.** The database stores only a public ID (such as `SlimFitJeans`), and the query adds the base URL, so images are served by a CDN, resized and converted by URL parameters (`f_auto,q_auto` picks the best format and quality), and survive redeployment, unlike files in `wwwroot`. A wrong public ID gives a Cloudinary 404.
 - **Swagger** (`AddSwaggerGen`, `UseSwagger`, `UseSwaggerUI`) generates an OpenAPI description of the endpoints and a page to try them. It is development-only.
@@ -602,7 +639,7 @@ sequenceDiagram
  
 **Testing by hand.** `Auth.http` registers, logs in, captures the token and calls every route, including the 400, 401, 404 and 409 cases.
  
-**Left out on purpose:** rate limiting on login and register, refresh tokens, email confirmation and password reset, CORS for a browser front end, and the Payment module (the order already has its hooks, section 8). `email-exists` is implemented because the course lists it, but it reveals which emails have accounts, so it should be rate limited or removed before a real launch.
+**Left out on purpose:** rate limiting on login and register, refresh tokens, email confirmation and password reset, and CORS for a browser front end. `email-exists` is implemented because the course lists it, but it reveals which emails have accounts, so it should be rate limited or removed before a real launch.
  
 ## 8. Orders
  
@@ -624,7 +661,9 @@ The `orders` group uses `RequireAuthorization()` and `NoStore()`. The delivery m
 - **`Order`** (aggregate root): `UserId`, `IdempotencyKey`, `Status`, `ShippingAddress` (an owned `OrderAddress`), `DeliveryMethodId`, `DeliveryMethodName`, `DeliveryCost`, `SubTotal`, `PaymentIntentId`, and the `Items`. `Total` is calculated (`SubTotal + DeliveryCost`), not stored. The order date is `CreatedAt`.
 - **`OrderItem`**: `ProductId`, `ProductName`, `PictureUrl`, `UnitPrice`, `Quantity`. `ProductId` is a plain column, not a foreign key.
 - **`DeliveryMethod`**: reference data seeded from `delivery.json`; `ShortName` is unique among active rows.
-- **`OrderStatus`**: `Pending`, `PaymentReceived`, `PaymentFailed`, stored as text and sent as text.
+- **`OrderStatus`**: `Pending`, `PaymentReceived`, `PaymentFailed`, `Cancelled`, `Refunded`, stored as text and sent as text.
+- **`PaymentIntentId`** and **`RefundId`** are nullable provider ids, each with a unique filtered index (`IS NOT NULL`), so a webhook can find its order and no two orders share a payment or a refund.
+- **`RowVersion`** (`IsRowVersion`) is SQL Server's change counter for the row. EF adds it to every `UPDATE ... WHERE`, so if two requests change the same order, the second one affects no row and EF throws `DbUpdateConcurrencyException`. `UnitOfWork` turns that into `ConcurrencyConflictException`, and the services answer `Payment.Busy` (409), so a retry reads the new state. It is optimistic concurrency: no locks are held.
  
 ### Why it differs from the slides
  
@@ -640,15 +679,109 @@ The `orders` group uses `RequireAuthorization()` and `NoStore()`. The delivery m
  
 1. Validate the key and the delivery id (400). 2. Same key already used: return that order. 3. Read the user's basket (400 if empty). 4. Resolve the address (400). 5. Load the delivery method (400). 6. Load the real products in one query and compare prices (409). 7. Build the `Order` with `Order.Create` and save. 8. Delete the basket and return the order.
  
-### Hooks for the Payment module
+### Status rules
  
-`AttachPaymentIntent(id)`, `MarkPaymentReceived()` and `MarkPaymentFailed()` on `Order`, plus a unique filtered index on `PaymentIntentId` so a webhook can find the order. The transitions are idempotent because providers repeat events: a paid order is never moved back to failed, and a failed order can still become paid after a successful retry. The Payment module itself is not built.
+The order owns its status rules (section 9 uses them). Each method returns `false` when it changes nothing, so a repeated event is harmless:
+ 
+| Method | Allowed from | Notes |
+| --- | --- | --- |
+| `AttachPaymentIntent(id)` | `Pending`, `PaymentFailed` | Throws once the order is paid, cancelled or refunded |
+| `MarkPaymentReceived()` | `Pending`, `PaymentFailed`, `Cancelled` | `false` if already `PaymentReceived` or `Refunded`. From `Cancelled` on purpose: the customer paid, so the money is real and the order must show it |
+| `MarkPaymentFailed()` | `Pending` | A paid order never goes back to failed |
+| `Cancel()` | `Pending`, `PaymentFailed` | `false` if already `Cancelled`; throws for a paid or refunded order |
+| `MarkRefunded(refundId)` | `PaymentReceived` | `false` if already `Refunded`; throws otherwise |
+ 
+```mermaid
+stateDiagram-v2
+    [*] --> Pending
+    Pending --> PaymentReceived: payment succeeded
+    Pending --> PaymentFailed: payment failed
+    PaymentFailed --> PaymentReceived: retry succeeded
+    Pending --> Cancelled: expired or cancelled
+    PaymentFailed --> Cancelled
+    Cancelled --> PaymentReceived: paid after cancellation
+    PaymentReceived --> Refunded: admin refund
+    Refunded --> [*]
+```
  
 ### Known limits
  
-Prices in a basket can be up to about 11 minutes old (the product cache), so a customer may see `Order.BasketOutdated` after a price change until the basket is saved again; product update endpoints, when added, should evict the cache. Stock is not tracked.
+Prices in a basket can be up to about 11 minutes old (the product cache), so a customer may see `Order.BasketOutdated` after a price change until the basket is saved again; product update endpoints, when added, should evict the cache. Stock is not tracked. There is no customer endpoint to cancel an order yet: `Cancel()` is used by the expiry worker (section 9).
  
-## 9. Every pattern in one table
+## 9. Payments and refunds
+ 
+The Payment module takes money for an order through Stripe, learns the result from a webhook, expires orders nobody paid, and refunds paid orders on an admin's request. The provider hides behind `IPaymentGateway` (section 2), so only `StripeGateway` knows Stripe.
+ 
+### Endpoints
+ 
+| Route | Access | What it does |
+| --- | --- | --- |
+| `POST /api/v1/payments/{orderId}` | login, the order's owner | Creates the payment intent for the order, or returns the existing one. Returns `orderId`, `clientSecret`, `amount`, `currency` |
+| `POST /api/v1/payments/webhook` | anonymous, signed by Stripe | Receives Stripe's events and updates the order |
+| `POST /api/v1/payments/{orderId}/refund` | `Admin` or `SuperAdmin` | Refunds a paid order in full |
+ 
+### How a payment flows
+ 
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as PaymentEndpoints
+    participant P as PaymentService
+    participant S as Stripe
+    C->>A: POST payments/{orderId} with token
+    A->>P: CreateOrGetIntentAsync
+    P->>S: create intent (key order-{id})
+    S-->>P: intent id and client secret
+    P-->>C: clientSecret
+    C->>S: confirm the payment with the card (Stripe.js)
+    S->>A: POST payments/webhook (signed event)
+    A->>P: HandleWebhookAsync
+    P->>P: order.MarkPaymentReceived, save
+    A-->>S: 200
+```
+ 
+- **The payment is created from the order, not the basket.** The amount is `order.Total`, computed on the server and converted to the smallest currency unit, so a client can never choose what it pays.
+- **The client secret is not stored.** A repeated call asks Stripe for the intent again, so no secret sits in the database. The intent is created once per order: the Stripe idempotency key `order-{id:N}` makes a double click return the same intent.
+- **The webhook, not the browser, says "paid".** A browser can close before it reports back, or lie. `ReadWebhook` checks the `Stripe-Signature` header against `Stripe:WebhookSecret` (`EventUtility.ConstructEvent`, with `throwOnApiVersionMismatch: false` so a newer Stripe API version does not reject valid events). A bad signature is a 400. The endpoint reads the raw body, because the signature covers the exact bytes.
+- **Webhooks are repeated and arrive late, so handling is idempotent.** The service finds the order by `PaymentIntentId` and returns a `WebhookOutcome`: `Applied`, `Unchanged` (a repeat), `Ignored` (an event or intent we do not track) or `PaidAfterCancellation`. All of them answer 200, because a non-200 makes Stripe retry for days. `PaidAfterCancellation` is logged at the API edge: the customer paid for an order the expiry worker had cancelled, so someone must look at it, and the order shows `PaymentReceived` (section 8).
+- **Errors** in `PaymentErrors`: `AlreadyPaid`, `OrderCancelled`, `IntentUnavailable` (Stripe is down or refused), `Busy` (a concurrent change, 409, retry), `InvalidWebhook`, `Rejected`, `NotRefundable`, `RefundFailed`. Stripe's own error messages are never sent to the client.
+ 
+### Expiring unpaid orders
+ 
+`UnpaidOrderExpiryWorker` is a `BackgroundService` with a `PeriodicTimer`. Every `Payments:ExpiryCheckIntervalMinutes` (5) it asks `PaymentExpiryService` for orders still `Pending` or `PaymentFailed` for longer than `Payments:PendingOrderTimeoutMinutes` (60). For each order it opens a new scope (the worker is a singleton and `DbContext` is scoped), cancels the Stripe intent first, then calls `order.Cancel()` and saves. If Stripe says the intent already succeeded, the order is not cancelled: the webhook will mark it paid. A failure on one order is logged and the loop goes on with the next. The service lives in Application, which has no logger, so the worker (in API) does the logging.
+ 
+### Refunds
+ 
+An admin refunds a paid order with `POST /payments/{orderId}/refund`. The route requires `Admin` or `SuperAdmin` (read from the token's `role` claims, so a role change applies at the next login).
+ 
+1. The order is loaded with `OrderForRefundSpecification`, which is not scoped to a user. A missing id is a 404.
+2. Already `Refunded`: return the stored refund with status `AlreadyRefunded` and call nothing. A repeated request is a success.
+3. Not `PaymentReceived` (never paid, failed, cancelled): 409 `Payment.NotRefundable`.
+4. `IPaymentGateway.RefundAsync` creates a full refund with the idempotency key `refund-{id:N}`. A Stripe `failed` or `canceled` refund is `Payment.RefundFailed`; a request Stripe refuses (for example `charge_already_refunded`) is `Payment.Rejected`; `pending` counts as success, because the money is already on its way.
+5. Only then `order.MarkRefunded(refundId)` and save. Stripe goes first so the worst outcome is "refunded at Stripe, not yet saved"; the admin retries and Stripe returns the same refund. The reverse order could mark an order refunded without moving any money. A concurrent change is `Payment.Busy`.
+ 
+`Order.RefundId` is unique when set, and `MarkRefunded` works only from `PaymentReceived`. The methods that could undo it (`MarkPaymentReceived`, `AttachPaymentIntent`, `Cancel`) all refuse a refunded order, so Stripe repeating an old `payment_intent.succeeded` event cannot turn `Refunded` back into `PaymentReceived`.
+ 
+### Settings
+ 
+| Key | Where | Meaning |
+| --- | --- | --- |
+| `Stripe:SecretKey`, `Stripe:WebhookSecret` | user secrets, or `Stripe__SecretKey` in production | Both required; the app stops at startup without them. `StripeSettings` is a class, not a record, so `ToString` cannot leak them |
+| `Payments:Currency` | `appsettings.json` | `usd` |
+| `Payments:PendingOrderTimeoutMinutes` | `appsettings.json` | 60 |
+| `Payments:ExpiryCheckIntervalMinutes` | `appsettings.json` | 5 |
+ 
+**Testing by hand.** `Payments.http` has the requests. With `stripe listen` running, confirm the intent with `stripe payment_intents confirm pi_... --payment-method pm_card_visa`, watch the order become `PaymentReceived`, then refund it as the superAdmin. Test the error cases too: no token (401), a customer token on the refund route (403), an unknown order (404), an unpaid order (409), and the same refund twice (200, `AlreadyRefunded`).
+ 
+### Known limits
+ 
+- Full refunds only. A partial refund needs an amount and a list of refunds on the order.
+- Refunds made in the Stripe dashboard, and refunds that fail later, are not noticed: the order stays `PaymentReceived`. Handling `charge.refunded` and `refund.failed` webhooks would fix both.
+- Stripe keeps idempotency keys for 24 hours, so a refund retried after that can fail with `Payment.Rejected` and needs a manual fix.
+- Only one currency, one payment method type (cards) and one attempt at a time per order. There is no stock reservation, so a paid order can still be for an item that has since sold out.
+- The expiry worker runs inside every API instance. With several instances, two may try the same order; the row version makes one of them lose with `Busy`, which is harmless, but a distributed lock or a single worker host would be cleaner.
+ 
+## 10. Every pattern in one table
  
 I use this as a revision sheet: for each idea, the problem it removes and where it lives in the code.
  
@@ -715,6 +848,13 @@ I use this as a revision sheet: for each idea, the problem it removes and where 
 | Owned value object | An address with no identity needing its own table | `OwnsOne(ShippingAddress)` in `OrderConfiguration` |
 | Owner-scoped query | One user reading another user's order | `OrderByIdSpecification(userId, orderId)`, 404 for a foreign id |
 | Translating infrastructure errors | The service depending on SQL Server error numbers | `UniqueConstraintViolationException` in `UnitOfWork` |
-| Idempotent state transitions | Duplicate or late payment events corrupting the status | `MarkPaymentReceived`, `MarkPaymentFailed` on `Order` |
+| Idempotent state transitions | Duplicate or late payment events corrupting the status | `MarkPaymentReceived`, `MarkPaymentFailed`, `Cancel`, `MarkRefunded` on `Order` |
+| Optimistic concurrency | Two requests changing one order and the later one silently winning | `RowVersion`, `ConcurrencyConflictException`, `Payment.Busy` |
+| Payment provider behind a port | Domain and services depending on the Stripe SDK | `IPaymentGateway`, `StripeGateway` |
+| Webhook as the source of truth | Trusting the browser to say a payment succeeded | `POST /payments/webhook`, signature check in `ReadWebhook` |
+| Provider idempotency key | A retry charging or refunding twice | `order-{id}` for intents, `refund-{id}` for refunds |
+| Background worker with a scope per job | A singleton using a scoped `DbContext`; unpaid orders stuck forever | `UnpaidOrderExpiryWorker`, `PeriodicTimer` |
+| Call the provider first, then save | An order marked refunded while no money moved | `PaymentService.RefundAsync` |
+| Role-based authorization | Any logged-in user reaching an admin action | `RequireRole(Roles.Admin, Roles.SuperAdmin)` on the refund route |
  
-**Considered but not applied:** CQRS and MediatR (separate read and write paths, a dispatcher), a query service for reads that cross several aggregates, write endpoints for the catalog (create, update, delete), a Redis hash per basket item, a version check for concurrent basket writes, Redis health checks and a 503 for an unavailable Redis, full-text search (the current search is `LIKE '%text%'`, which cannot use an index), sorting by arbitrary columns, refresh tokens, rate limiting, and a validation library such as FluentValidation (the request bodies use DataAnnotations through an endpoint filter). Automated tests are also next: the `tests/` folder is waiting. They are the natural next topics once this base is clear.
+**Considered but not applied:** CQRS and MediatR (separate read and write paths, a dispatcher), a query service for reads that cross several aggregates, write endpoints for the catalog (create, update, delete), partial refunds and refund webhooks (`charge.refunded`, `refund.failed`), a customer cancel endpoint, a Redis hash per basket item, a version check for concurrent basket writes, Redis health checks and a 503 for an unavailable Redis, full-text search (the current search is `LIKE '%text%'`, which cannot use an index), sorting by arbitrary columns, refresh tokens, rate limiting, and a validation library such as FluentValidation (the request bodies use DataAnnotations through an endpoint filter). Automated tests are also next: the `tests/` folder is waiting. They are the natural next topics once this base is clear.

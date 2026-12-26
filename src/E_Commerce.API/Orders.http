@@ -38,6 +38,15 @@ Content-Type: application/json
 
 { "deliveryMethodId": "{{deliveryId}}" }
 
+### Create an order
+# @name createOrder
+POST {{host}}/api/v1/orders
+Authorization: Bearer {{token}}
+Idempotency-Key: {{$guid}}
+Content-Type: application/json
+
+{ "deliveryMethodId": "{{deliveryId}}" }
+
 ### Create the order (uses the default address). Expect 200 with status Pending
 # @name created
 POST {{host}}/api/v1/orders

@@ -3,6 +3,7 @@ using E_Commerce.API.Authentication;
 using E_Commerce.API.Endpoints;
 using E_Commerce.API.ExceptionHandling;
 using E_Commerce.API.Responses;
+using E_Commerce.API.Workers;
 using E_Commerce.Application;
 using E_Commerce.Application.Common.Caching;
 using E_Commerce.Infrastructure;
@@ -53,6 +54,8 @@ builder.Services.AddSwaggerGen(options =>
 
 builder.Services.AddApplication(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
+
+builder.Services.AddHostedService<UnpaidOrderExpiryWorker>();
 
 builder.Services.AddJwtAuthentication(builder.Configuration);
 

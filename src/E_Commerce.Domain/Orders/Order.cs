@@ -8,12 +8,13 @@ namespace E_Commerce.Domain.Orders;
 /// changed only through this class and saved together. Everything the customer agreed to is copied into it at
 /// purchase time (address, item names and prices, delivery name and cost), so later changes to the catalog or to
 /// the customer's saved addresses never alter an existing order. The order date is <c>CreatedAt</c>.
-/// Payment is handled by a separate module; this class only knows the result, through
-/// <see cref="MarkPaymentReceived"/> and <see cref="MarkPaymentFailed"/>.
+/// Payment is handled by a separate module; this class only knows the results, through
+/// <see cref="MarkPaymentReceived"/>, <see cref="MarkPaymentFailed"/>, <see cref="Cancel"/> and
+/// <see cref="MarkRefunded"/>. Each returns false when it changes nothing, so a repeated event is harmless.
 /// </summary>
 public class Order : BaseEntity<Guid>
 {
-    public const int MaxPaymentGatewayIdsLength = 100;
+    public const int MaxGatewayIdLength = 100;
 
     /// <summary>
     /// The owner's account id. It is a plain id with no database foreign key, because accounts live in the
@@ -50,7 +51,7 @@ public class Order : BaseEntity<Guid>
     public decimal Total => SubTotal + DeliveryCost;
 
     /// <summary>
-    /// The payment provider's id for this order's payment (empty until the payment module attaches one).
+    /// The payment provider's id for this order's payment (null until the payment module attaches one).
     /// The provider's webhook finds the order by it.
     /// </summary>
     public string? PaymentIntentId { get; private set; }
@@ -133,9 +134,9 @@ public class Order : BaseEntity<Guid>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(paymentIntentId);
 
-        if (paymentIntentId.Length > MaxPaymentGatewayIdsLength)
+        if (paymentIntentId.Length > MaxGatewayIdLength)
             throw new ArgumentException(
-                $"Payment intent ID cannot exceed {MaxPaymentGatewayIdsLength} characters.",
+                $"Payment intent ID cannot exceed {MaxGatewayIdLength} characters.",
                 nameof(paymentIntentId));
 
         if (Status is OrderStatus.PaymentReceived or OrderStatus.Cancelled or OrderStatus.Refunded)

@@ -24,10 +24,10 @@ internal sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
             .HasPrecision(18, 2);
 
         builder.Property(o => o.PaymentIntentId)
-            .HasMaxLength(Order.MaxPaymentGatewayIdsLength);
+            .HasMaxLength(Order.MaxGatewayIdLength);
 
         builder.Property(o => o.RefundId)
-            .HasMaxLength(Order.MaxPaymentGatewayIdsLength);
+            .HasMaxLength(Order.MaxGatewayIdLength);
 
         // Optimistic concurrency: the column is a SQL Server rowversion that EF Core checks on every update.
         builder.Property(o => o.RowVersion)

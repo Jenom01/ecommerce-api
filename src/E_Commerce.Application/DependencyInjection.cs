@@ -25,8 +25,8 @@ public static class DependencyInjection
         services.AddScoped<IProductService, ProductService>();
 
         services.AddSingleton(new BasketSettings(
-            TimeSpan.FromDays(ReadDays(configuration, "Basket:GuestTimeToLiveDays", 7)),
-            TimeSpan.FromDays(ReadDays(configuration, "Basket:UserTimeToLiveDays", 30))));
+            TimeSpan.FromDays(ReadPositiveInt(configuration, "Basket:GuestTimeToLiveDays", 7)),
+            TimeSpan.FromDays(ReadPositiveInt(configuration, "Basket:UserTimeToLiveDays", 30))));
 
         services.AddSingleton(ReadPaymentSettings(configuration));
 
@@ -44,14 +44,14 @@ public static class DependencyInjection
         return services;
     }
 
-    private static int ReadDays(IConfiguration configuration, string key, int fallback)
+    private static int ReadPositiveInt(IConfiguration configuration, string key, int fallback)
     {
-        var days = int.TryParse(configuration[key], out var parsed) ? parsed : fallback;
+        var value = int.TryParse(configuration[key], out var parsed) ? parsed : fallback;
 
-        if (days < 1)
+        if (value < 1)
             throw new InvalidOperationException($"{key} must be at least 1.");
 
-        return days;
+        return value;
     }
 
     private static PaymentSettings ReadPaymentSettings(IConfiguration configuration)
@@ -62,17 +62,7 @@ public static class DependencyInjection
 
         return new PaymentSettings(
             currency,
-            TimeSpan.FromMinutes(ReadMinutes(configuration, "Payments:PendingOrderTimeoutMinutes", 60)),
-            TimeSpan.FromMinutes(ReadMinutes(configuration, "Payments:ExpiryCheckIntervalMinutes", 5)));
-    }
-
-    private static int ReadMinutes(IConfiguration configuration, string key, int fallback)
-    {
-        var minutes = int.TryParse(configuration[key], out var parsed) ? parsed : fallback;
-
-        if (minutes < 1)
-            throw new InvalidOperationException($"{key} must be at least 1.");
-
-        return minutes;
+            TimeSpan.FromMinutes(ReadPositiveInt(configuration, "Payments:PendingOrderTimeoutMinutes", 60)),
+            TimeSpan.FromMinutes(ReadPositiveInt(configuration, "Payments:ExpiryCheckIntervalMinutes", 5)));
     }
 }

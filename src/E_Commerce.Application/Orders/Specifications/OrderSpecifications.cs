@@ -80,7 +80,8 @@ internal sealed class OrderForUpdateSpecification : BaseSpecification<Order, Gui
 /// </summary>
 internal sealed class OrderForRefundSpecification : BaseSpecification<Order, Guid>
 {
-    public OrderForRefundSpecification(Guid orderId) => AddCriteria(o => o.Id == orderId);
+    public OrderForRefundSpecification(Guid orderId)
+        : base(o => o.Id == orderId) { }
 }
 
 /// <summary>

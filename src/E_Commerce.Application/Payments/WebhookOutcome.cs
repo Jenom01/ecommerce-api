@@ -1,12 +1,6 @@
 ﻿namespace E_Commerce.Application.Payments;
 
 /// <summary>
-/// What the browser needs to pay: the secret for Stripe.js, plus the amount and currency to show.
-/// The secret is sensitive until the payment ends: it is returned only to the owner of the order, over HTTPS, and is never logged or stored by us.
-/// </summary>
-public sealed record PaymentIntentDto(Guid OrderId, string ClientSecret, decimal Amount, string Currency);
-
-/// <summary>
 /// What a webhook did. The endpoint logs it; the provider only needs a 200 either way.
 /// </summary>
 public enum WebhookOutcome

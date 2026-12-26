@@ -36,7 +36,10 @@ internal static class JwtAuthenticationExtensions
             };
         });
 
-        services.AddAuthorization();
+        services.AddAuthorization(options =>
+            options.AddPolicy(AuthorizationPolicies.AdminOnly,
+                policy => policy.RequireRole(Roles.Admin, Roles.SuperAdmin)));
+
         return services;
     }
 }

@@ -33,7 +33,7 @@ internal sealed class BasketEndpoints : IEndpoint
             .WithSummary("Deletes a guest basket.")
             .Produces<SuccessResponse<Success>>()
             .Produces<ErrorResponse>(StatusCodes.Status404NotFound)
-            .Produces(StatusCodes.Status500InternalServerError);
+            .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
 
         var mine = group.MapGroup("me").RequireAuthorization();
 
@@ -55,7 +55,7 @@ internal sealed class BasketEndpoints : IEndpoint
             .Produces<SuccessResponse<Success>>()
             .Produces<ErrorResponse>(StatusCodes.Status401Unauthorized)
             .Produces<ErrorResponse>(StatusCodes.Status404NotFound)
-            .Produces(StatusCodes.Status500InternalServerError);
+            .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
 
         mine.MapPost("merge", MergeGuestBasket)
             .WithSummary("Moves a guest basket into the logged-in user's basket. Safe to call again.")

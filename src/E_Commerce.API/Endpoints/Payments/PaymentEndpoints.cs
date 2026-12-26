@@ -4,7 +4,6 @@ using E_Commerce.API.Responses;
 using E_Commerce.Application.Common.Results;
 using E_Commerce.Application.Payments;
 using E_Commerce.Application.Payments.Dtos;
-using E_Commerce.Domain.Identity;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using System.Text;
@@ -40,7 +39,7 @@ internal sealed class PaymentEndpoints : IEndpoint
             .Produces<ErrorResponse>(StatusCodes.Status500InternalServerError);
 
         group.MapPost("{orderId:guid}/refund", RefundOrder)
-            .RequireAuthorization(policy => policy.RequireRole(Roles.Admin, Roles.SuperAdmin))
+            .RequireAuthorization(AuthorizationPolicies.AdminOnly)
             .WithSummary("Refunds a paid order in full. Admin only. Repeating the call returns the same refund.")
             .Produces<SuccessResponse<RefundDto>>()
             .Produces<ErrorResponse>(StatusCodes.Status400BadRequest)
